@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {{BASE_TAG}}
+    <link rel="stylesheet" href="{{CSS_DIR}}/normalize.css">
+    <link rel="stylesheet" href="{{CSS_DIR}}/github-markdown-light.css">
+    <link rel="stylesheet" href="{{PRISM_DIR}}/prism.css">
+    <link rel="stylesheet" href="{{CSS_DIR}}/kbquick-preview.css">
+    <link rel="stylesheet" href="{{KATEX_DIR}}/katex.min.css">
+    <script src="{{KATEX_DIR}}/katex.min.js"></script>
+    <script src="{{KATEX_DIR}}/contrib/auto-render.min.js"></script>
+    <style>
+        body { box-sizing: border-box; background-color: #fff; margin: 0; }
+        .markdown-body { max-width: 980px; margin: 0 auto; padding: 45px; }
+        @media (max-width: 767px) { .markdown-body { padding: 15px; } }
+        .markdown-body pre code { visibility: hidden; }
+    </style>
+</head>
+<body>
+<article class="markdown-body">
+{{CONTENT}}
+</article>
+<script src="{{PRISM_DIR}}/prism.js"></script>
+<script src="{{JS_DIR}}/preview.js"></script>
+<script src="{{VERSION_JS_URL}}"></script>
+<script>
+(function(){
+    var lastVer = window.__pv || 0;
+    setInterval(function(){
+        var s = document.createElement('script');
+        s.src = '{{VERSION_JS_URL}}?_t=' + Date.now();
+        s.onload = function(){
+            if(window.__pv && window.__pv !== lastVer){
+                lastVer = window.__pv;
+                location.reload();
+            }
+        };
+        document.head.appendChild(s);
+    }, 1000);
+})();
+</script>
+</body>
+</html>
