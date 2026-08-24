@@ -12,8 +12,7 @@
 
 namespace
 {
-
-    const QString kChunkPattern = QStringLiteral("^\\d{8}_\\d{9}\\.jsonl$");
+    const QString kChunkPattern = QStringLiteral("^\\d{8}_\\d{6}_\\d{3}\\.jsonl$");
 
     QByteArray SerializeEntry(const ClipboardEntry &e)
     {
