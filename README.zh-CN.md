@@ -13,6 +13,8 @@ KBQuick 是一款面向 Windows 平台的本地原生 Markdown 编辑器，核�
 > 当前为测试版，数据保存可能不稳定，仅供日常不重要的情景使用！
 > It is currently in the beta version. The data storage may be unstable. It is only suitable for daily, non-essential scenarios!
 
+![Overview](README/i01.jpg)
+
 ### 核心特性
 
 - **QScintilla 文本引擎**：基于 QScintilla 2.14.1 的工业级文本编辑器，原生支持 IME、Undo/Redo、大文件编辑、语法高亮

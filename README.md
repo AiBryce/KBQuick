@@ -12,6 +12,8 @@ KBQuick is a local, native Markdown editor for Windows, built around the princip
 
 > **Beta notice**: The current build is a beta version; data persistence may be unstable. It is intended for daily, non-critical use only!
 
+![Overview](README/i01.jpg)
+
 ### Core Features
 
 - **QScintilla text engine**: A production-grade text editor based on QScintilla 2.14.1 with native IME support, Undo/Redo, large-file editing, and syntax highlighting
