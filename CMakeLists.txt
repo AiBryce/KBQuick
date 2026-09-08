@@ -6,12 +6,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_AUTOMOC ON)
 
+# this is the Qt 6.8.3 path, if you have a different path, please change it
 set(CMAKE_PREFIX_PATH "C:/Qt/6.8.3/msvc2022_64")
 
-# ── 日志编译开关 ─────────────────────────────────────
-# ON  = 调试模式，启用 spdlog 日志输出，链接 spdlog + fmt
-# OFF = 发布模式，禁用所有日志代码，零开销，不链接 spdlog + fmt
-# 切换后需重新 cmake -B build，不能只 cmake --build
+# ── Logging Compilation Switch ─────────────────────────────────────
+# ON  = Debug mode, enable spdlog logging output, link spdlog + fmt
+# OFF = Release mode, disable all logging code, zero overhead, no linking to spdlog + fmt
+# After switching, you must re-run cmake -B build; cannot just run cmake --build
 option(KBQUICK_ENABLE_LOGGING "Enable spdlog-based logging (OFF for zero-overhead release)" ON)
 
 find_package(Qt6 REQUIRED COMPONENTS
@@ -56,7 +57,7 @@ file(GLOB_RECURSE CLIPBOARD_SOURCES
     "clipboard/*.cpp"
 )
 
-# ── 第三方库 ──────────────────────────────────────────
+# ── Third-party Libraries ──────────────────────────────────────────
 set(BUILD_SHARED_LIBS OFF)
 set(CMARK_TESTS OFF CACHE BOOL "" FORCE)
 set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
@@ -127,7 +128,7 @@ if(KBQUICK_ENABLE_LOGGING)
     )
 endif()
 
-# ── windeployqt 自动部署 Qt 动态库 ──────────────────
+# ── windeployqt Minimal Deploy Qt Runtime ──────────────────
 find_program(WINDEPLOYQT_EXECUTABLE windeployqt
     HINTS "C:/Qt/6.8.3/msvc2022_64/bin"
     REQUIRED
@@ -142,7 +143,7 @@ add_custom_command(TARGET KBQuick POST_BUILD
     COMMENT "Deploying Qt DLLs via windeployqt..."
 )
 
-# ── 部署 runtime/ 渲染资源到输出目录 ────────────────
+# ── Deploy runtime/ Preview Resources ──────────────────
 set(RUNTIME_SOURCE_DIR "${CMAKE_SOURCE_DIR}/runtime")
 set(RUNTIME_OUTPUT_DIR "$<TARGET_FILE_DIR:KBQuick>/runtime")
 

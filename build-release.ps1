@@ -39,9 +39,21 @@ $vcBuildCmd = "`"$vcvars`" x64 && `"$cmake`" --build `"$buildDir`" --config Rele
 cmd /c $vcBuildCmd
 if ($LASTEXITCODE -ne 0) { Write-Error "CMake build failed"; exit 1 }
 
-Write-Host "=== Deploy Qt Runtime ===" -ForegroundColor Cyan
-& $windeployqt --release "$buildDir\Release\KBQuick.exe"
+Write-Host "=== Minimal Deploy Qt Runtime ===" -ForegroundColor Cyan
+$deployDir = "$buildDir\Release"
+& $windeployqt --release --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw "$deployDir\KBQuick.exe"
 if ($LASTEXITCODE -ne 0) { Write-Warning "windeployqt reported warnings (may be non-fatal)" }
 
+Write-Host "=== Trim to minimal packaging ===" -ForegroundColor Cyan
+# 移除 GPU 回退 / 着色器编译等非必需的大型 DLL
+@("dxcompiler.dll","dxil.dll","D3Dcompiler_47.dll","opengl32sw.dll") | ForEach-Object {
+    $p = Join-Path $deployDir $_
+    if (Test-Path $p) { Remove-Item -Force $p; Write-Host "removed: $_" }
+}
+# 仅保留中英文 Qt 翻译，删除其余语言文件
+Get-ChildItem "$deployDir\translations" -Filter "qt_*.qm" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notin @("qt_zh_CN.qm","qt_en.qm") } |
+    Remove-Item -Force
+
 Write-Host "Build succeeded!" -ForegroundColor Green
-Write-Host "Output: $buildDir\Release\KBQuick.exe"
+Write-Host "Output: $deployDir\KBQuick.exe"
