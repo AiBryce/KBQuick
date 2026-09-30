@@ -2,6 +2,7 @@
 #include <QWidget>
 #include <QVector>
 #include <QPair>
+#include <QStringList>
 #include <memory>
 
 class SourceEditor;
@@ -66,6 +67,9 @@ signals:
     void RenameCurrentFileRequested();
 
     void SearchMatchCountChanged(int count);
+
+    // 透传 SourceEditor 的媒体文件拖拽/粘贴信号（仅转发，不处理）
+    void mediaFilesDropped(const QStringList &localFiles);
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;

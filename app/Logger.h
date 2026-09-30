@@ -16,6 +16,7 @@ namespace KBQuick
 #define KB_LOG_ERROR(...) SPDLOG_ERROR(__VA_ARGS__)
 #define KB_LOG_CRITICAL(...) SPDLOG_CRITICAL(__VA_ARGS__)
 
+// initialize the logger
 #define KB_LOG_INIT() KBQuick::InitLogger()
 
 #else

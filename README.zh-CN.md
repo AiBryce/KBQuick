@@ -1,6 +1,6 @@
 **[English](README.md) | 简体中文**
 
-# KBQuick Demo V0.14.0
+# KBQuick Demo V0.15.0
 
 简约快捷的本地文本编辑器，支持 Markdown。使用 QScintilla 纯文本编辑 + cmark-gfm 内嵌解析浏览器实时预览，较低的内存占用，后台常驻，全局快捷键一键呼出。
 
@@ -324,9 +324,9 @@ cmark-gfm 作为静态库内嵌到 KBQuick.exe 中，无需外部文件。如果
 
 cmark-gfm 不处理数学公式，`$...$` 和 `$$...$$` 作为纯文本保留。KaTeX 的 `auto-render.min.js` 负责扫描文本节点并渲染数学公式。如果公式仍不渲染，检查浏览器控制台是否报字体加载错误。
 
-### Mermaid 图表不显示
+### Mermaid 图表渲染
 
-Mermaid 需要从源码构建（`third_party/web/mermaid-10.9.6/`），当前为预留状态。构建后复制 `mermaid.min.js` 到 `runtime/mermaid/` 即可启用。
+Mermaid 已启用。在 Markdown 中用围栏代码块（标注语言为 `mermaid`）书写图表，即可在浏览器预览中渲染。运行时产物 `runtime/mermaid/mermaid.min.js` 随应用一同分发，无需额外构建。
 
 ### 全局热键不生效
 
@@ -348,6 +348,18 @@ KBQuick 在程序同目录下创建 `clipboard_data/` 保存剪贴板历史：`h
 
 # 更新日志
 
+## v0.15.0
+
+* **图片/视频拖拽与粘贴插入**：把图片或视频文件拖入编辑器窗口松开、或复制文件后在光标处粘贴（Ctrl+V），都会自动在光标处插入 Markdown 引用，并把资源复制到当前文档 bundle 的 `assets/images/` 或 `assets/videos/` 下；重名文件自动生成唯一文件名，不覆盖已有文件。
+* **媒体文件大小阈值**：超过可配置阈值（默认 10MB，对应 `setting/config.json` 中的 `media_size_limit_mb`）的文件会弹窗提示，可选择「复制到文档」或「引用绝对地址」，并明确告知绝对地址在源文件被移动、重命名或删除后将无法再链接到。
+* **视频预览**：视频引用与图片共用同一套标准 Markdown 语法——`![标题](assets/videos/x.mp4)`，预览时按文件扩展名推断并渲染为可播放的 `<video>` 播放器，不引入任何私有标记。
+* **Mermaid 图表渲染**：` ```mermaid ` 围栏代码块在浏览器预览中渲染为图表，运行时采用本地 UMD 版 Mermaid（`runtime/mermaid/mermaid.min.js`），断网亦可使用；渲染失败时保留原始代码块，便于查看源码排错。
+
+
+## v0.14.1
+
+- 优化了Markdown的网页渲染
+
 ## v0.14.0
 * **历史剪贴板**：新增剪贴板历史子系统（监控器/存储/面板），后台常驻记录复制内容，支持文本、图片、文件/目录列表三种类型。
 * **剪贴板监控**：QClipboard dataChanged 主通道 + GetClipboardSequenceNumber 500ms 轮询兜底，200ms 防抖合并，序列号/内容指纹/自我回写三层过滤去重，避免重复记录。
@@ -356,3 +368,5 @@ KBQuick 在程序同目录下创建 `clipboard_data/` 保存剪贴板历史：`h
 * **托盘集成**：托盘菜单新增"剪贴板历史""暂停监控""清空历史"，单击托盘图标直接弹出剪贴板面板。
 * **主窗口置顶**：主编辑器窗口默认始终位于所有其他窗口最前，按下 Alt+Z 快捷键呼出窗口时所见即所得，不会被其他窗口遮挡；托盘菜单新增"窗口置顶"开关，可随时开启/关闭。
 * **置顶状态持久化**：置顶开关状态保存到 `setting/config.json` 的 `always_on_top` 字段，重启后自动恢复上次选择（默认开启）。
+
+

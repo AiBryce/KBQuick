@@ -12,6 +12,8 @@ public:
 
     static QString katexPath();
 
+    static QString mermaidPath();
+
     static QString prismPath();
 
     static QString templatePath();

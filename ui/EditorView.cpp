@@ -37,6 +37,10 @@ EditorView::EditorView(QWidget *parent)
                 }
                 emit ContentChanged(); });
 
+    // 信号到信号：仅转发媒体文件拖拽/粘贴事件，决策与文件 IO 交由上层处理
+    connect(source_editor_, &SourceEditor::mediaFilesDropped,
+            this, &EditorView::mediaFilesDropped);
+
     connect(source_editor_->scintilla(), &QsciScintilla::cursorPositionChanged,
             this, &EditorView::CursorMoved);
 
@@ -112,7 +116,7 @@ void EditorView::InitHomeWidget()
     contentLayout->setSpacing(12);
 
     home_title_ = new QLabel(contentWidget);
-    home_title_->setText("KBQuick Demo V0.14.0 from Bryce Ai");
+    home_title_->setText("KBQuick Demo V0.15.0 from Bryce Ai");
     home_title_->setStyleSheet("font-size: 20px; font-weight: bold; color: #333;");
     home_title_->setAlignment(Qt::AlignCenter);
 

@@ -10,8 +10,12 @@ public:
 
     ~HotkeyManager() override;
 
+    // register a hotkey
+    // return true if the hotkey is successfully registered, false otherwise
     bool RegisterHotkey(int id, Qt::Key key, Qt::KeyboardModifiers modifiers);
 
+    // unregister a hotkey
+    // return true if the hotkey is successfully unregistered, false otherwise
     bool UnregisterHotkey(int id);
 
     bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;

@@ -30,7 +30,7 @@ This document summarizes the third-party components used or bundled by KBQuick (
 | normalize.css | master | MIT | Nicolas Gallagher and Jonathan Neal | <https://github.com/necolas/normalize.css> | runtime/css |
 | KaTeX | 0.16.47 | MIT (code and fonts) | Khan Academy and contributors | <https://katex.org/> | runtime/katex (including fonts) |
 | Prism.js | 1.30.0 | MIT | Lea Verou and contributors | <https://prismjs.com/> | runtime/prism |
-| Mermaid | 10.9.6 | MIT | Knut Sveidqvist and contributors | <https://mermaid.js.org/> | Reserved in the repository; currently not enabled |
+| Mermaid | 10.9.6 | MIT | Knut Sveidqvist and contributors | <https://mermaid.js.org/> | runtime/mermaid (`mermaid.min.js`, UMD/IIFE build); enabled. The UMD build is used because the preview opens via `file://` in the system browser, where ES modules would be blocked by CORS |
 
 ## 4. Components Retained in the Repository but Unused
 

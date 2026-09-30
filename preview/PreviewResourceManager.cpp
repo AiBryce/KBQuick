@@ -32,6 +32,12 @@ QString PreviewResourceManager::katexPath()
     return cached;
 }
 
+QString PreviewResourceManager::mermaidPath()
+{
+    static QString cached = ensureRuntimeRoot() + QLatin1String("/mermaid");
+    return cached;
+}
+
 QString PreviewResourceManager::prismPath()
 {
     static QString cached = ensureRuntimeRoot() + QLatin1String("/prism");

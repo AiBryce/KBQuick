@@ -23,22 +23,45 @@
 {{CONTENT}}
 </article>
 <script src="{{PRISM_DIR}}/prism.js"></script>
+<script src="{{MERMAID_DIR}}/mermaid.min.js"></script>
 <script src="{{JS_DIR}}/preview.js"></script>
 <script src="{{VERSION_JS_URL}}"></script>
 <script>
 (function(){
     var lastVer = window.__pv || 0;
-    setInterval(function(){
+    var versionUrl = '{{VERSION_JS_URL}}';
+    var inFlight = false, pending = false;
+
+    function check(){
+        if (inFlight) { pending = true; return; }   // the previous request did not return,so skip it to prevent accumulation
+        inFlight = true;
         var s = document.createElement('script');
-        s.src = '{{VERSION_JS_URL}}?_t=' + Date.now();
+        s.src = versionUrl + '?_t=' + Date.now();
         s.onload = function(){
-            if(window.__pv && window.__pv !== lastVer){
+            inFlight = false;
+            s.remove();                             // use it immediately,DOM always ≤ 1 temporary node
+            if (window.__pv && window.__pv !== lastVer){
                 lastVer = window.__pv;
                 location.reload();
+                return;
             }
+            if (pending) { pending = false; check(); }
+        };
+        s.onerror = function(){
+            inFlight = false;
+            s.remove();
+            if (pending) { pending = false; check(); }
         };
         document.head.appendChild(s);
+    }
+
+    setInterval(function(){
+        if (document.hidden) return;                // background tab does not poll
+        check();
     }, 1000);
+    document.addEventListener('visibilitychange', function(){   // check immediately when switch to foreground
+        if (!document.hidden) check();
+    });
 })();
 </script>
 </body>

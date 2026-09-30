@@ -80,6 +80,9 @@ private:
 
     QString GetCurrentDocumentPath() const;
 
+    // 编排媒体文件导入：读阈值 → 超限弹窗决策 → 复制/绝对引用 → 插入 Markdown
+    void OnMediaFilesDropped(const QStringList &localFiles);
+
     QStringList GetWorkDirectoryFiles() const;
 
     void InitWorkDirectory();

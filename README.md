@@ -1,6 +1,6 @@
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
-# KBQuick Demo V0.14.0
+# KBQuick Demo V0.15.0
 
 A simple and fast local text editor with Markdown support. It combines QScintilla-based pure-text editing with embedded cmark-gfm parsing and real-time browser preview, offering low memory usage, background residency, and one-key invocation via a global hotkey.
 
@@ -333,9 +333,9 @@ Make sure the `runtime/` directory is in the same directory as KBQuick.exe. The 
 
 cmark-gfm does not process math formulas; `$...$` and `$$...$$` are preserved as plain text. KaTeX's `auto-render.min.js` scans text nodes and renders the formulas. If formulas still do not render, check the browser console for font-loading errors.
 
-### Mermaid diagrams do not display
+### Mermaid diagram rendering
 
-Mermaid must be built from source (`third_party/web/mermaid-10.9.6/`) and is currently reserved for future use. After building, copy `mermaid.min.js` to `runtime/mermaid/` to enable it.
+Mermaid is enabled. Write diagrams in Markdown using a fenced code block labeled `mermaid`, and they render in the browser preview. The runtime artifact `runtime/mermaid/mermaid.min.js` ships with the app; no extra build is required.
 
 ### The global hotkey does not work
 
@@ -357,6 +357,19 @@ KBQuick creates `clipboard_data/` next to the executable to store clipboard hist
 
 # Changelog
 
+## v0.15.0
+
+- **Media insertion by drag & drop / paste**: Dropping image or video files onto the editor window, or pasting copied files with Ctrl+V, inserts a Markdown reference at the cursor and copies the asset into the current document bundle under `assets/images/` or `assets/videos/`; name collisions are resolved by generating a unique file name instead of overwriting.
+- **Media size threshold**: Files exceeding the configurable limit (default 10 MB, key `media_size_limit_mb` in `setting/config.json`) prompt a choice between copying the file into the document or referencing its absolute path, with an explicit warning that an absolute reference breaks once the source file is moved, renamed, or deleted.
+- **Video preview**: Video references use the same standard Markdown syntax as images — `![title](assets/videos/x.mp4)` — and are rendered as a playable `<video>` element in the browser preview based on the file extension, with no proprietary markup introduced.
+- **Mermaid diagram rendering**: ` ```mermaid ` fenced code blocks are rendered as diagrams in the browser preview, powered by a local UMD build of Mermaid (`runtime/mermaid/mermaid.min.js`) that works fully offline; when rendering fails, the original code block is kept so the source stays visible for troubleshooting.
+
+
+## v0.14.1
+
+- Optimized web rendering of Markdown
+
+
 ## v0.14.0
 
 - **Clipboard history**: Added a clipboard-history subsystem (monitor/storage/panel) that runs in the background to record copied content, supporting text, images, and file/folder lists.
@@ -366,3 +379,5 @@ KBQuick creates `clipboard_data/` next to the executable to store clipboard hist
 - **Tray integration**: Added "Clipboard History", "Pause Monitoring", and "Clear History" to the tray menu; single-clicking the tray icon opens the clipboard panel directly.
 - **Main-window always on top**: The main editor window stays above all other windows by default, so it is immediately visible when summoned with Alt+Z and is never obscured; added an "Always on Top" toggle to the tray menu.
 - **Always-on-top persistence**: The toggle state is saved to the `always_on_top` field in `setting/config.json` and restored on restart (enabled by default).
+
+

@@ -52,3 +52,5 @@ build.ps1
 
 !build-release.ps1
 !build-debug.ps1
+
+/docs

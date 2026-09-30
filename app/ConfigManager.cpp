@@ -72,6 +72,8 @@ void ConfigManager::Load()
         clipboard_history_days_ = qMax(1, obj["clipboard_history_days"].toInt());
     if (obj.contains("clipboard_file_max_lines"))
         clipboard_file_max_lines_ = qMax(100, obj["clipboard_file_max_lines"].toInt());
+    if (obj.contains("media_size_limit_mb"))
+        media_size_limit_mb_ = qMax(0, obj["media_size_limit_mb"].toInt());
 
     if (obj.contains("always_on_top"))
         always_on_top_ = obj["always_on_top"].toBool();
@@ -115,6 +117,7 @@ void ConfigManager::doSave()
     obj["clipboard_monitor_enabled"] = clipboard_monitor_enabled_;
     obj["clipboard_history_days"] = clipboard_history_days_;
     obj["clipboard_file_max_lines"] = clipboard_file_max_lines_;
+    obj["media_size_limit_mb"] = media_size_limit_mb_;
     obj["always_on_top"] = always_on_top_;
 
     QString path = configFilePath();

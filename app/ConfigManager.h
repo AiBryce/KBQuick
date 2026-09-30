@@ -7,12 +7,17 @@
 #include <QTimer>
 #include <filesystem>
 
+
+// some configuration settings of the qt application all are saved to this class
+// the settings are loaded from the config.json file
+// the settings are saved to the config.json file
 class ConfigManager : public QObject
 {
     Q_OBJECT
 public:
     explicit ConfigManager(QObject *parent = nullptr);
 
+    // load the configuration from the config.json file
     void Load();
 
     void MarkDirty();
@@ -69,6 +74,14 @@ public:
         emit ClipboardFileMaxLinesChanged(clipboard_file_max_lines_);
     }
 
+    int GetMediaSizeLimitMb() const { return media_size_limit_mb_; }
+
+    void SetMediaSizeLimitMb(int mb)
+    {
+        media_size_limit_mb_ = qMax(0, mb); // 0 = 不限制
+        MarkDirty();
+    }
+
     bool IsAlwaysOnTop() const { return always_on_top_; }
 
     void SetAlwaysOnTop(bool on)
@@ -100,6 +113,7 @@ private:
     bool clipboard_monitor_enabled_ = true;
     int clipboard_history_days_ = 180;
     int clipboard_file_max_lines_ = 10000;
+    int media_size_limit_mb_ = 10; // 媒体导入大小阈值（MB），0 = 不限制
     bool always_on_top_ = true;
     bool dirty_ = false;
     QTimer save_timer_;

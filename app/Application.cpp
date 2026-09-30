@@ -1,8 +1,8 @@
-#include "Application.h"
-#include "TrayManager.h"
-#include "HotkeyManager.h"
+#include "Application.h"        // for AppCore
+#include "TrayManager.h"        // system tray manager
+#include "HotkeyManager.h"      // hotkey manager
 #include "ConfigManager.h"
-#include "preview/PreviewManager.h"
+#include "preview/PreviewManager.h"         // markdown -> html preview
 #include "ui/MainWindow.h"
 #include "ui/EditorView.h"
 #include "ui/FileManagementView.h"
@@ -17,6 +17,7 @@
 #include "storage/DocumentSaver.h"
 #include "storage/DocumentInitializer.h"
 #include "storage/MetaJson.h"
+#include "storage/AssetImporter.h"
 #include "app/Logger.h"
 #include "platform/AppPermission.h"
 #include <QApplication>
@@ -33,6 +34,8 @@
 #include <QStandardPaths>
 #include <QInputDialog>
 #include <QFileInfo>
+#include <QPushButton>
+#include <QLocale>
 #include <system_error>
 
 AppCore::AppCore()
@@ -284,6 +287,113 @@ QString AppCore::GetCurrentDocumentPath() const
         return {};
 
     return QString::fromStdWString(path.wstring());
+}
+
+void AppCore::OnMediaFilesDropped(const QStringList &localFiles)
+{
+    // 早退保护：无文件、无编辑器、无 bundle 目录时直接返回
+    if (localFiles.isEmpty() || !editor_view_)
+        return;
+
+    const QString bundleDir = GetCurrentDocumentPath();
+    if (bundleDir.isEmpty())
+        return;
+
+    // 读取阈值并换算为字节：limitMb <= 0 视为不限制
+    const int limitMb = config_manager_ ? config_manager_->GetMediaSizeLimitMb() : 10;
+    const qint64 limitBytes = (limitMb <= 0)
+                                  ? -1 // -1 = 不限制
+                                  : static_cast<qint64>(limitMb) * 1024 * 1024;
+
+    // ① 筛选「需要复制 且 超过阈值」的文件（bundle 内文件本就不复制，跳过检查）
+    QStringList oversized;
+    if (limitBytes > 0)
+    {
+        for (const QString &file : localFiles)
+        {
+            const QFileInfo fi(file);
+            if (!fi.exists() || fi.isDir())
+                continue;
+            if (AssetImporter::isInsideBundle(file, bundleDir))
+                continue;
+            if (fi.size() > limitBytes)
+                oversized << file;
+        }
+    }
+
+    // ② 有超限文件则只弹一次窗，本批统一决策
+    enum class Policy
+    {
+        Copy,
+        Absolute,
+        Skip
+    };
+    Policy policy = Policy::Copy;
+
+    if (!oversized.isEmpty())
+    {
+        QStringList listed;
+        for (const QString &file : oversized)
+        {
+            const QFileInfo fi(file);
+            listed << QStringLiteral("  • %1（%2）")
+                          .arg(fi.fileName())
+                          .arg(QLocale().formattedDataSize(fi.size()));
+        }
+
+        QMessageBox box(main_window_);
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(QStringLiteral("文件超过大小限制"));
+        box.setText(QStringLiteral("以下文件超过 %1 MB 的大小限制：\n\n%2")
+                        .arg(limitMb)
+                        .arg(listed.join(QLatin1Char('\n'))));
+        box.setInformativeText(QStringLiteral(
+            "请选择处理方式：\n\n"
+            "• 复制到文档：把文件复制到 assets/ 目录，文档可独立分发与转移。\n"
+            "• 引用绝对地址：不复制文件，仅在文档中写入本地绝对路径（file:///…）。\n"
+            "    注意：源文件被移动、重命名或删除后，将无法再链接到该文件。"));
+        QAbstractButton *copyBtn =
+            box.addButton(QStringLiteral("复制到文档"), QMessageBox::AcceptRole);
+        QAbstractButton *absBtn =
+            box.addButton(QStringLiteral("引用绝对地址"), QMessageBox::ActionRole);
+        box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(qobject_cast<QPushButton *>(copyBtn));
+        box.exec();
+
+        const QAbstractButton *clicked = box.clickedButton();
+        if (clicked == copyBtn)
+            policy = Policy::Copy;
+        else if (clicked == absBtn)
+            policy = Policy::Absolute;
+        else
+            policy = Policy::Skip;
+    }
+
+    // ③ 逐文件生成引用，最后一次性插入（保持单一 undo）
+    QStringList lines;
+    for (const QString &file : localFiles)
+    {
+        const bool isOversized = oversized.contains(file);
+        if (isOversized && policy == Policy::Skip)
+            continue; // 用户放弃该文件：不复制、不插入
+
+        QString ref;
+        if (isOversized && policy == Policy::Absolute)
+            ref = AssetImporter::buildAbsoluteReference(file); // 不复制，仅写 file:///…
+        else
+            ref = AssetImporter::importToBundle(file, bundleDir); // 复制 + 相对路径
+        if (ref.isEmpty())
+            continue;
+
+        const QString title = QFileInfo(file).completeBaseName();
+        // 图片与视频写法完全一致：![标题](引用)
+        // 视频与否由渲染阶段按 src 扩展名推断，此处无需区分
+        lines << QStringLiteral("![%1](%2)").arg(title, ref);
+    }
+
+    if (lines.isEmpty())
+        return;
+    editor_view_->GetSourceEditor()->insertMarkdown(lines.join(QLatin1Char('\n')));
 }
 
 void AppCore::OnEnterEditor()
@@ -730,6 +840,10 @@ void AppCore::CreateMainWindow()
 
     editor_view_ = main_window_->GetEditor();
     KB_LOG_INFO("CreateMainWindow: editor_view_={}", (void *)editor_view_);
+
+    // 媒体文件拖拽/粘贴：EditorView 仅转发，编排逻辑在 AppCore
+    QObject::connect(editor_view_, &EditorView::mediaFilesDropped,
+                     this, &AppCore::OnMediaFilesDropped);
 
     QObject::connect(editor_view_, &EditorView::EnterEditorRequested,
                      this, &AppCore::OnEnterEditor);

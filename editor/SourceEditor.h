@@ -1,11 +1,13 @@
 #pragma once
 #include <QWidget>
 #include <QString>
+#include <QStringList>
 #include <QFont>
 #include <QProxyStyle>
 #include <QTimer>
 
 class QsciScintilla;
+class MediaEditor;
 class QsciLexer;
 class LineNumberOverlay;
 
@@ -42,6 +44,9 @@ public:
     void applyTheme();
     QsciScintilla *scintilla() const;
 
+    // 在当前光标处插入 Markdown 文本（单次 insert，保持单一 undo 动作）
+    void insertMarkdown(const QString &mdText);
+
     void toggleLineNumbers();
 
     bool isLineNumbersVisible() const;
@@ -53,6 +58,9 @@ public:
 signals:
     void contentChanged();
 
+    // 透传 MediaEditor 的媒体文件拖拽/粘贴信号
+    void mediaFilesDropped(const QStringList &localFiles);
+
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
 
@@ -61,7 +69,7 @@ private:
     void showScrollbar();
     void hideScrollbar();
 
-    QsciScintilla *sci_;
+    MediaEditor *sci_;
     LineNumberOverlay *overlay_;
     ThinScrollbarStyle *thin_style_ = nullptr;
     QTimer *scrollbar_hide_timer_ = nullptr;

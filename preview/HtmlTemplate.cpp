@@ -14,6 +14,7 @@ QString HtmlTemplate::wrap(const QString &bodyHtml,
     static QString cachedCssDirUrl;
     static QString cachedJsDirUrl;
     static QString cachedKatexDirUrl;
+    static QString cachedMermaidDirUrl;
     static QString cachedPrismDirUrl;
     static QString cachedVersionJsUrl;
     static bool urlsCached = false;
@@ -42,6 +43,7 @@ QString HtmlTemplate::wrap(const QString &bodyHtml,
         cachedCssDirUrl = QUrl::fromLocalFile(PreviewResourceManager::cssPath() + QLatin1Char('/')).toString();
         cachedJsDirUrl = QUrl::fromLocalFile(PreviewResourceManager::jsPath() + QLatin1Char('/')).toString();
         cachedKatexDirUrl = QUrl::fromLocalFile(PreviewResourceManager::katexPath() + QLatin1Char('/')).toString();
+        cachedMermaidDirUrl = QUrl::fromLocalFile(PreviewResourceManager::mermaidPath() + QLatin1Char('/')).toString();
         cachedPrismDirUrl = QUrl::fromLocalFile(PreviewResourceManager::prismPath() + QLatin1Char('/')).toString();
         cachedVersionJsUrl = QUrl::fromLocalFile(PreviewResourceManager::previewDir() + QLatin1String("/version.js")).toString();
         urlsCached = true;
@@ -62,6 +64,7 @@ QString HtmlTemplate::wrap(const QString &bodyHtml,
     html.replace(QLatin1String("{{CSS_DIR}}"), cachedCssDirUrl);
     html.replace(QLatin1String("{{JS_DIR}}"), cachedJsDirUrl);
     html.replace(QLatin1String("{{KATEX_DIR}}"), cachedKatexDirUrl);
+    html.replace(QLatin1String("{{MERMAID_DIR}}"), cachedMermaidDirUrl);
     html.replace(QLatin1String("{{PRISM_DIR}}"), cachedPrismDirUrl);
     html.replace(QLatin1String("{{VERSION_JS_URL}}"), cachedVersionJsUrl);
     html.replace(QLatin1String("{{CONTENT}}"), bodyHtml);
@@ -80,6 +83,7 @@ QByteArray HtmlTemplate::wrapUtf8(const QByteArray &bodyHtmlUtf8,
     static QByteArray cachedCssDirUrlUtf8;
     static QByteArray cachedJsDirUrlUtf8;
     static QByteArray cachedKatexDirUrlUtf8;
+    static QByteArray cachedMermaidDirUrlUtf8;
     static QByteArray cachedPrismDirUrlUtf8;
     static QByteArray cachedVersionJsUrlUtf8;
     static bool urlsCached = false;
@@ -108,6 +112,7 @@ QByteArray HtmlTemplate::wrapUtf8(const QByteArray &bodyHtmlUtf8,
         cachedCssDirUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::cssPath() + QLatin1Char('/')).toString().toUtf8();
         cachedJsDirUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::jsPath() + QLatin1Char('/')).toString().toUtf8();
         cachedKatexDirUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::katexPath() + QLatin1Char('/')).toString().toUtf8();
+        cachedMermaidDirUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::mermaidPath() + QLatin1Char('/')).toString().toUtf8();
         cachedPrismDirUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::prismPath() + QLatin1Char('/')).toString().toUtf8();
         cachedVersionJsUrlUtf8 = QUrl::fromLocalFile(PreviewResourceManager::previewDir() + QLatin1String("/version.js")).toString().toUtf8();
         urlsCached = true;
@@ -127,6 +132,7 @@ QByteArray HtmlTemplate::wrapUtf8(const QByteArray &bodyHtmlUtf8,
     html.replace("{{CSS_DIR}}", cachedCssDirUrlUtf8);
     html.replace("{{JS_DIR}}", cachedJsDirUrlUtf8);
     html.replace("{{KATEX_DIR}}", cachedKatexDirUrlUtf8);
+    html.replace("{{MERMAID_DIR}}", cachedMermaidDirUrlUtf8);
     html.replace("{{PRISM_DIR}}", cachedPrismDirUrlUtf8);
     html.replace("{{VERSION_JS_URL}}", cachedVersionJsUrlUtf8);
     html.replace("{{CONTENT}}", bodyHtmlUtf8);

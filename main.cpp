@@ -11,7 +11,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName("KBQuick");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.15.0");
 
     app.setWindowIcon(QIcon(":/ICON_500x500.png"));
 
@@ -25,6 +25,7 @@ int main(int argc, char *argv[])
 
     try
     {
+        // run the application
         AppCore appCore;
         KB_LOG_INFO("main: AppCore constructed, calling Start()...");
         appCore.Start();

@@ -1,4 +1,5 @@
 #include "editor/SourceEditor.h"
+#include "editor/MediaEditor.h"
 #include "editor/LineNumberOverlay.h"
 #include "Qsci/qsciscintilla.h"
 #include "Qsci/qsciscintillabase.h"
@@ -11,7 +12,7 @@ static const int kScrollbarHoverZone = 20;
 static const int kScrollbarHideDelay = 800;
 
 SourceEditor::SourceEditor(QWidget *parent)
-    : QWidget(parent), sci_(new QsciScintilla(this))
+    : QWidget(parent), sci_(new MediaEditor(this))
 {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -76,6 +77,10 @@ SourceEditor::SourceEditor(QWidget *parent)
             {
                 emit contentChanged();
                 undo_break_timer_->start(500); });
+
+    // 信号到信号：直接转发媒体文件拖拽/粘贴事件
+    connect(sci_, &MediaEditor::mediaFilesDropped,
+            this, &SourceEditor::mediaFilesDropped);
 
     undo_break_timer_ = new QTimer(this);
     undo_break_timer_->setSingleShot(true);
@@ -167,6 +172,15 @@ bool SourceEditor::isModified() const { return sci_->isModified(); }
 void SourceEditor::setModified(bool modified) { sci_->setModified(modified); }
 void SourceEditor::applyTheme() {}
 QsciScintilla *SourceEditor::scintilla() const { return sci_; }
+
+void SourceEditor::insertMarkdown(const QString &mdText)
+{
+    if (mdText.isEmpty() || sci_->isReadOnly())
+        return;
+
+    // 单次 insert 本身即一个 undo 动作，无需手动包裹 BEGIN/ENDUNDOACTION
+    sci_->insert(mdText);
+}
 
 void SourceEditor::toggleLineNumbers()
 {
