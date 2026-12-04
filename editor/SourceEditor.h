@@ -1,5 +1,7 @@
 #pragma once
 #include <QWidget>
+#include <QByteArray>
+#include <QImage>
 #include <QString>
 #include <QStringList>
 #include <QFont>
@@ -60,6 +62,9 @@ signals:
 
     // 透传 MediaEditor 的媒体文件拖拽/粘贴信号
     void mediaFilesDropped(const QStringList &localFiles);
+
+    // 透传 MediaEditor 的图片数据粘贴信号（参数含义见 MediaEditor::imagePasted）
+    void imagePasted(const QByteArray &encoded, const QString &suffix, const QImage &image);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;

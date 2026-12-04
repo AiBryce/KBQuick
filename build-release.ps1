@@ -29,7 +29,8 @@ New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 
 # vcvarsall.bat must run in cmd.exe for env vars to persist
 Write-Host "=== Initialize MSVC Environment ===" -ForegroundColor Cyan
-$vcInitCmd = "`"$vcvars`" x64 && `"$cmake`" -S `"$srcDir`" -B `"$buildDir`" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -G `"Visual Studio 17 2022`" -DCMAKE_PREFIX_PATH=`"$qtPrefix`""
+# Release builds disable spdlog logging (zero overhead, no spdlog/fmt linked); use build-debug.ps1 for logs
+$vcInitCmd = "`"$vcvars`" x64 && `"$cmake`" -S `"$srcDir`" -B `"$buildDir`" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -G `"Visual Studio 17 2022`" -DCMAKE_PREFIX_PATH=`"$qtPrefix`" -DKBQUICK_ENABLE_LOGGING=OFF"
 
 cmd /c $vcInitCmd
 if ($LASTEXITCODE -ne 0) { Write-Error "CMake configure failed"; exit 1 }

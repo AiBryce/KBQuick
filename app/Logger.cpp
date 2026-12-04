@@ -32,14 +32,23 @@ namespace KBQuick
         QFileInfo logDirInfo(logDir);
         bool dirWritable = logDirInfo.isWritable();
 
-        std::string logPath = (logDir + QLatin1String("/kbquick.log")).toStdString();
+        const QString logPathQ = QDir::toNativeSeparators(logDir + QLatin1String("/kbquick.log"));
+        // 只用于写进日志内容（UTF-8）
+        const std::string logPath = logPathQ.toStdString();
+        // 用于打开文件：启用 SPDLOG_WCHAR_FILENAMES 时是 UTF-16 宽字符路径。
+        // 窄字符路径在 Windows 上按 ANSI 代码页解释，安装目录含中文时会打不开日志文件。
+#if defined(_WIN32) && defined(SPDLOG_WCHAR_FILENAMES)
+        const spdlog::filename_t logFile = logPathQ.toStdWString();
+#else
+        const spdlog::filename_t logFile = logPath;
+#endif
 
         try
         {
 
             spdlog::init_thread_pool(512, 1);
 
-            auto daily_sink = std::make_shared<spdlog::sinks::daily_file_sink_mt>(logPath, 0, 0);
+            auto daily_sink = std::make_shared<spdlog::sinks::daily_file_sink_mt>(logFile, 0, 0);
 
             auto logger = std::make_shared<spdlog::async_logger>(
                 "kbquick", daily_sink, spdlog::thread_pool(),
@@ -76,6 +85,13 @@ namespace KBQuick
         catch (...)
         {
         }
+    }
+
+    void ShutdownLogger()
+    {
+        // 异步 logger 的后台线程需要在退出前显式停止，否则 Windows 上退出时可能卡住，
+        // 队列里还没写出的日志也会丢失
+        spdlog::shutdown();
     }
 
 }

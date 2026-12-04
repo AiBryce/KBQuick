@@ -189,6 +189,10 @@ ClipboardPanel::ClipboardPanel(QWidget *parent)
 
     setMouseTracking(true);
     installEventFilter(this);
+    // 按键发给有焦点的 list_，鼠标事件发给 viewport；
+    // 只装在面板自身时，eventFilter 里 Esc/Ctrl+C/悬停预览这些分支永远不会执行
+    list_->installEventFilter(this);
+    list_->viewport()->installEventFilter(this);
 
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(2, 2, 2, 2);
@@ -229,6 +233,11 @@ void ClipboardPanel::ShowPanel()
         return;
 
     prev_foreground_ = Win32Utils::GetForegroundHwnd();
+    // 从托盘打开时前台窗口是任务栏，关闭面板时不应把焦点还给它
+    if (Win32Utils::IsTaskbarWindow(prev_foreground_))
+        prev_foreground_ = nullptr;
+    // 长时间运行时超出显示边界（默认 180 天）的记录要在显示前移出窗口
+    store_->PruneExpired();
     RefreshItems();
     setGeometry(ComputeGeometry());
 
@@ -266,10 +275,24 @@ void ClipboardPanel::HidePanel()
 void ClipboardPanel::focusOutEvent(QFocusEvent *event)
 {
     QWidget::focusOutEvent(event);
+    ScheduleDismissCheck();
+}
+
+void ClipboardPanel::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    // 焦点通常在子控件 list_ 上，面板自身收不到 focusOutEvent；
+    // 以窗口失去激活为准判断"失焦"
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow())
+        ScheduleDismissCheck();
+}
+
+void ClipboardPanel::ScheduleDismissCheck()
+{
     QTimer::singleShot(80, this, [this]()
                        {
         if (!isVisible()) return;
-         
+
         if (preview_ && preview_->isVisible()) {
             const QPoint p = QCursor::pos();
             if (geometry().contains(p)
@@ -284,6 +307,11 @@ void ClipboardPanel::focusOutEvent(QFocusEvent *event)
 
 bool ClipboardPanel::eventFilter(QObject *obj, QEvent *event)
 {
+
+    if (obj == list_ && event->type() == QEvent::FocusOut)
+    {
+        ScheduleDismissCheck();
+    }
 
     if (obj == list_ && event->type() == QEvent::KeyPress)
     {
@@ -450,6 +478,16 @@ QRect ClipboardPanel::ComputeGeometry() const
     panel.moveLeft(qBound(avail.left(),
                           cx - panel.width() / 2,
                           avail.right() - panel.width() + 1));
+
+    // 任务栏在屏幕顶部时托盘也在顶部，面板应在托盘下方向下展开；
+    // 否则按"托盘上方"计算，面板只剩约 60px 高
+    const bool trayAtTop = trayGeo.isValid() && trayGeo.center().y() < avail.center().y();
+    if (trayAtTop)
+    {
+        panel.setTop(qMax(avail.top(), trayGeo.bottom() + 4));
+        panel.setBottom(avail.bottom());
+        return panel;
+    }
 
     const int bottom = trayGeo.isValid() ? trayGeo.top() - 4 : avail.bottom() - 4;
     panel.setTop(avail.top());

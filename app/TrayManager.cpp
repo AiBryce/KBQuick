@@ -3,6 +3,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QSettings>
+#include <QSignalBlocker>
 
 static QIcon CreateDefaultIcon()
 {
@@ -51,6 +52,7 @@ TrayManager::TrayManager(QObject *parent)
 
     QAction *monitor_action = tray_menu_->addAction("暂停监控");
     monitor_action->setCheckable(true);
+    monitor_action_ = monitor_action;
 
     QAction *clear_action = tray_menu_->addAction("清空历史");
 
@@ -121,6 +123,15 @@ void TrayManager::SetAlwaysOnTopChecked(bool checked)
 {
     if (always_on_top_action_)
         always_on_top_action_->setChecked(checked);
+}
+
+void TrayManager::SetClipboardPausedChecked(bool paused)
+{
+    if (!monitor_action_)
+        return;
+    // 只同步显示状态，不发出 toggled，避免反过来改写监控开关和配置
+    const QSignalBlocker blocker(monitor_action_);
+    monitor_action_->setChecked(paused);
 }
 
 void TrayManager::OnTrayActivated(QSystemTrayIcon::ActivationReason reason)

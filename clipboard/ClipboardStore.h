@@ -35,6 +35,9 @@ public:
 
     void Clear();
 
+    // 把超出显示边界（history_days_）的记录移出内存窗口（磁盘数据保留）
+    void PruneExpired();
+
     int LoadOlder(int count);
 
     int LoadNewer(int count);

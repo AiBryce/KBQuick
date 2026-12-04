@@ -48,12 +48,30 @@ StatusIndicatorView::StatusIndicatorView(QWidget *parent)
     doc_path_label_->setWordWrap(true);
     card_layout->addWidget(doc_path_label_);
 
+    // 与底栏橙色色块对应：粘贴的图片还在后台保存
+    pending_images_label_ = new QLabel(this);
+    pending_images_label_->setStyleSheet("font-size:12px; color:#ff9800; margin-left:18px;");
+    pending_images_label_->hide();
+    card_layout->addWidget(pending_images_label_);
+
     main_layout->addWidget(card);
     main_layout->addStretch();
 }
 
-void StatusIndicatorView::UpdateStatus(bool saved, const QString &saveTime, const QString &docPath)
+void StatusIndicatorView::UpdateStatus(bool saved, const QString &saveTime, const QString &docPath,
+                                       int pendingImages)
 {
+    if (pendingImages > 0)
+    {
+        pending_images_label_->setText(
+            QStringLiteral("有 %1 张粘贴的图片正在后台保存").arg(pendingImages));
+        pending_images_label_->show();
+    }
+    else
+    {
+        pending_images_label_->hide();
+    }
+
     if (saved)
     {
         status_icon_->setStyleSheet("background:#4caf50; border-radius:5px;");

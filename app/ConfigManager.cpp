@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QSaveFile>
 #include <QFile>
+#include <algorithm>
 
 ConfigManager::ConfigManager(QObject *parent)
     : QObject(parent), window_pos_(100, 100), window_size_(800, 600)
@@ -54,14 +55,24 @@ void ConfigManager::Load()
         window_size_ = QSize(obj["window_w"].toInt(), obj["window_h"].toInt());
 
     if (obj.contains("work_document"))
-        work_document_ = obj["work_document"].toString();
+        work_document_ = NormalizePath(obj["work_document"].toString());
 
     if (obj.contains("recent_files"))
     {
+        // 旧版本可能存下了分隔符写法不同的重复项，读入时规范化并去重（保持原顺序）
         recent_files_.clear();
         QJsonArray arr = obj["recent_files"].toArray();
         for (const QJsonValue &v : arr)
-            recent_files_.append(v.toString());
+        {
+            const QString path = NormalizePath(v.toString());
+            if (path.isEmpty())
+                continue;
+            const bool duplicate = std::any_of(recent_files_.cbegin(), recent_files_.cend(),
+                                               [&path](const QString &f)
+                                               { return SamePath(f, path); });
+            if (!duplicate)
+                recent_files_.append(path);
+        }
     }
 
     if (obj.contains("clipboard_max_entries"))
@@ -133,24 +144,54 @@ void ConfigManager::doSave()
 
 QPoint ConfigManager::GetWindowPosition() const { return window_pos_; }
 
-void ConfigManager::SetWindowPosition(const QPoint &pos) { window_pos_ = pos; }
+void ConfigManager::SetWindowPosition(const QPoint &pos)
+{
+    // 只有标记为已修改，SaveNow() 才会写盘
+    if (window_pos_ == pos)
+        return;
+    window_pos_ = pos;
+    MarkDirty();
+}
 
 QSize ConfigManager::GetWindowSize() const { return window_size_; }
 
-void ConfigManager::SetWindowSize(const QSize &size) { window_size_ = size; }
+void ConfigManager::SetWindowSize(const QSize &size)
+{
+    if (window_size_ == size)
+        return;
+    window_size_ = size;
+    MarkDirty();
+}
 
 QString ConfigManager::GetWorkDocument() const { return work_document_; }
 
-void ConfigManager::SetWorkDocument(const QString &docPath) { work_document_ = docPath; }
+void ConfigManager::SetWorkDocument(const QString &docPath) { work_document_ = NormalizePath(docPath); }
 
 const QStringList &ConfigManager::GetRecentFiles() const { return recent_files_; }
 
+QString ConfigManager::NormalizePath(const QString &path)
+{
+    if (path.isEmpty())
+        return QString();
+    return QDir::cleanPath(QDir::fromNativeSeparators(path));
+}
+
+bool ConfigManager::SamePath(const QString &a, const QString &b)
+{
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    return QString::compare(NormalizePath(a), NormalizePath(b), cs) == 0;
+}
+
 void ConfigManager::AddRecentFile(const QString &filePath)
 {
+    const QString normalized = NormalizePath(filePath);
+    RemoveRecentFile(normalized);
 
-    recent_files_.removeAll(filePath);
-
-    recent_files_.prepend(filePath);
+    recent_files_.prepend(normalized);
 
     while (recent_files_.size() > 20)
         recent_files_.removeLast();
@@ -158,7 +199,8 @@ void ConfigManager::AddRecentFile(const QString &filePath)
 
 void ConfigManager::RemoveRecentFile(const QString &filePath)
 {
-    recent_files_.removeAll(filePath);
+    recent_files_.removeIf([&filePath](const QString &f)
+                           { return SamePath(f, filePath); });
 }
 
 bool ConfigManager::HasWorkDocument() const

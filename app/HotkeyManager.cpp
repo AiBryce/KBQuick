@@ -1,6 +1,10 @@
 #include "HotkeyManager.h"
 #include <windows.h>
 #include <QApplication>
+
+#ifndef MOD_NOREPEAT
+#define MOD_NOREPEAT 0x4000 // Windows 7+，旧 SDK 头文件可能未定义
+#endif
 #include <QDebug>
 #include <algorithm>
 
@@ -40,6 +44,9 @@ bool HotkeyManager::RegisterHotkey(int id, Qt::Key key, Qt::KeyboardModifiers mo
         fs_modifiers |= MOD_SHIFT;
     if (modifiers & Qt::MetaModifier)
         fs_modifiers |= MOD_WIN;
+
+    // 按住不放时系统会持续发送 WM_HOTKEY，窗口会反复显示/隐藏；MOD_NOREPEAT 只在按下时触发一次
+    fs_modifiers |= MOD_NOREPEAT;
 
     if (::RegisterHotKey(nullptr, id, fs_modifiers, vk))
     {

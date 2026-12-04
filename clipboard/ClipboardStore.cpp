@@ -6,13 +6,28 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QRegularExpression>
 #include <QHash>
 #include <algorithm>
+#include <utility>
 
 namespace
 {
-    const QString kChunkPattern = QStringLiteral("^\\d{8}_\\d{6}_\\d{3}\\.jsonl$");
+    // 分片名是创建时间。新分片用 UTC 并带 "Z" 后缀；旧版本按本地时间命名、没有后缀。
+    // 本地时间在夏令时回拨时会倒退，按名字排序会把新分片排到旧分片前面，所以统一换算成时间再排序
+    const QString kChunkPattern = QStringLiteral("^\\d{8}_\\d{6}_\\d{3}Z?\\.jsonl$");
+    const QString kChunkTimeFormat = QStringLiteral("yyyyMMdd_HHmmss_zzz");
+
+    qint64 ChunkEpochMs(const QString &name)
+    {
+        QDateTime dt = QDateTime::fromString(name.left(19), kChunkTimeFormat);
+        if (!dt.isValid())
+            return 0;
+        if (name.size() > 19 && name.at(19) == QLatin1Char('Z'))
+            dt.setTimeZone(QTimeZone::UTC); // 保持各字段不变，按 UTC 解释
+        return dt.toMSecsSinceEpoch();
+    }
 
     QByteArray SerializeEntry(const ClipboardEntry &e)
     {
@@ -124,60 +139,67 @@ void ClipboardStore::ScanChunks()
 
     const QRegularExpression re(kChunkPattern);
     const QStringList names = QDir(history_dir_).entryList({"*.jsonl"}, QDir::Files, QDir::Name);
+    QVector<std::pair<qint64, QString>> sorted;
     for (const QString &n : names)
     {
         if (!re.match(n).hasMatch())
             continue;
-        chunk_files_.append(n);
+        sorted.append({ChunkEpochMs(n), n});
+    }
+    // 按分片名对应的时间排序（同时兼容旧的本地时间命名和新的 UTC 命名）
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const auto &a, const auto &b)
+                     { return a.first < b.first; });
+    for (const auto &item : sorted)
+    {
+        chunk_files_.append(item.second);
         chunk_unloaded_front_.append(0);
         chunk_unloaded_back_.append(0);
     }
     if (chunk_files_.isEmpty())
         return;
 
-    for (int i = 0; i < chunk_files_.size(); ++i)
-    {
-        QFile f(history_dir_ + "/" + chunk_files_[i]);
-        if (!f.open(QIODevice::ReadOnly))
-            continue;
-        const QByteArray all = f.readAll();
-        f.close();
+    // 启动时只读末尾分片：需要它的行数决定何时轮换，并修复可能写了一半的最后一行。
+    // 较早分片的未加载计数只在 LoadWindowFromDisk / LoadOlder 真正读取该分片时才会用到并设置，
+    // 不必在启动时把全部历史读一遍（历史越多启动越慢）
+    const int last = chunk_files_.size() - 1;
+    QFile f(history_dir_ + "/" + chunk_files_[last]);
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray all = f.readAll();
+    f.close();
 
-        int lines = 0;
-        int lastLineStart = -1;
-        const char *data = all.constData();
-        int prev = 0;
-        for (int k = 0; k < all.size(); ++k)
-        {
-            if (data[k] == '\n')
-            {
-                ++lines;
-                prev = k + 1;
-            }
-        }
-        if (prev < all.size())
+    int lines = 0;
+    int lastLineStart = -1;
+    const char *data = all.constData();
+    int prev = 0;
+    for (int k = 0; k < all.size(); ++k)
+    {
+        if (data[k] == '\n')
         {
             ++lines;
-            lastLineStart = prev;
+            prev = k + 1;
         }
-
-        if (i == chunk_files_.size() - 1 && lastLineStart >= 0 && !QJsonDocument::fromJson(all.mid(lastLineStart)).isObject())
-        {
-            QFile tf(history_dir_ + "/" + chunk_files_[i]);
-            if (tf.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            {
-                tf.write(all.left(lastLineStart));
-                tf.close();
-                --lines;
-                KB_LOG_WARN("ClipboardStore: truncated partial tail line in {}",
-                            chunk_files_[i].toStdString());
-            }
-        }
-        if (i == chunk_files_.size() - 1)
-            tail_disk_lines_ = lines;
-        else
-            chunk_unloaded_front_[i] = lines;
     }
+    if (prev < all.size())
+    {
+        ++lines;
+        lastLineStart = prev;
+    }
+
+    if (lastLineStart >= 0 && !QJsonDocument::fromJson(all.mid(lastLineStart)).isObject())
+    {
+        QFile tf(history_dir_ + "/" + chunk_files_[last]);
+        if (tf.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        {
+            tf.write(all.left(lastLineStart));
+            tf.close();
+            --lines;
+            KB_LOG_WARN("ClipboardStore: truncated partial tail line in {}",
+                        chunk_files_[last].toStdString());
+        }
+    }
+    tail_disk_lines_ = lines;
 }
 
 void ClipboardStore::LoadWindowFromDisk()
@@ -197,18 +219,30 @@ void ClipboardStore::LoadWindowFromDisk()
         QVector<ClipboardEntry> loadable;
         for (const ClipboardEntry &e : disk)
         {
+            // 最大 id 要算上已过期的记录：最新分片全部过期时若只看未过期的，
+            // next_id_ 会回到 1，与磁盘上已有的 id 重复
+            maxId = qMax(maxId, e.id);
             if (e.timestamp >= cutoff)
             {
                 loadable.append(e);
-                maxId = qMax(maxId, e.id);
             }
         }
         if (loadable.isEmpty())
+        {
+            // An empty or unreadable chunk must not hide older history.
+            // If the chunk has records but all are outside the retention
+            // window, older chunks are outside it as well.
+            if (disk.isEmpty())
+                continue;
             break;
+        }
         const int take = qMin(need, loadable.size());
+        // The window is filled from the newest chunk backwards, so a chunk
+        // that only partially fits must contribute its newest entries.
+        const int start = loadable.size() - take;
         for (int k = take - 1; k >= 0; --k)
         {
-            entries_.prepend(loadable[k]);
+            entries_.prepend(loadable[start + k]);
             entry_chunk_.prepend(i);
         }
         chunk_unloaded_front_[i] = disk.size() - take;
@@ -327,7 +361,10 @@ void ClipboardStore::RewriteChunk(int index, qint64 excludeId)
         for (const ClipboardEntry &e : disk)
             map.insert(e.id, e);
     }
-    for (int i = 0; i < entries_.size(); ++i)
+    // 只合并已经写到磁盘上的记录；待追加的记录稍后由 AppendPendingLines 写入，
+    // 在这里写进去会导致同一条记录出现两次
+    const int pendingBase = entries_.size() - pending_appends_.size();
+    for (int i = 0; i < pendingBase; ++i)
     {
         if (entry_chunk_[i] == index)
             map.insert(entries_[i].id, entries_[i]);
@@ -351,18 +388,27 @@ void ClipboardStore::RewriteChunk(int index, qint64 excludeId)
         KB_LOG_ERROR("ClipboardStore: rewrite chunk commit failed: {}",
                      chunk_files_[index].toStdString());
     }
+    else if (index == chunk_files_.size() - 1)
+    {
+        // 末尾分片的行数决定何时轮换到新分片，重写后同步
+        tail_disk_lines_ = static_cast<int>(ids.size());
+    }
     KB_LOG_DEBUG("ClipboardStore: rewrote chunk {} ({} lines)",
                  chunk_files_[index].toStdString(), ids.size());
 }
 
 void ClipboardStore::Remove(qint64 id)
 {
+    // RewriteChunk 会把内存里属于该分片的记录都写进文件；还没追加到磁盘的记录
+    // 之后会被 AppendPendingLines 再追加一次，造成重复。先把待追加的记录落盘
+    AppendPendingLines();
     for (int i = 0; i < entries_.size(); ++i)
     {
         if (entries_[i].id != id)
             continue;
         RemoveImageFiles(entries_[i]);
         const int chunk = entry_chunk_[i];
+        // 追加失败时记录可能仍在待追加队列里，一并移除，否则之后会被重新写回
         const int pendingBase = entries_.size() - pending_appends_.size();
         if (i >= pendingBase)
             pending_appends_.removeAt(i - pendingBase);
@@ -376,6 +422,7 @@ void ClipboardStore::Remove(qint64 id)
 
 void ClipboardStore::SetPinned(qint64 id, bool pinned)
 {
+    AppendPendingLines(); // 原因同 Remove()
     for (int i = 0; i < entries_.size(); ++i)
     {
         if (entries_[i].id != id)
@@ -470,8 +517,12 @@ int ClipboardStore::LoadNewer(int count)
         return 0;
     Flush();
 
+    // Pick the oldest chunk that has entries unloaded from its back. It is
+    // adjacent to the current window, so loading it first preserves order;
+    // starting from the newest chunk would append later chunks before the
+    // missing ones and leave a gap in the list.
     int srcChunk = -1;
-    for (int c = chunk_files_.size() - 1; c >= 0; --c)
+    for (int c = 0; c < chunk_files_.size(); ++c)
     {
         if (chunk_unloaded_back_[c] > 0)
         {
@@ -543,7 +594,9 @@ int ClipboardStore::RotateTail()
 
 QString ClipboardStore::ChunkName(qint64 tsMs) const
 {
-    return QDateTime::fromMSecsSinceEpoch(tsMs).toString("yyyyMMdd_HHmmss_zzz") + ".jsonl";
+    // UTC 不受夏令时影响，分片名随时间单调递增
+    return QDateTime::fromMSecsSinceEpoch(tsMs, QTimeZone::UTC).toString(kChunkTimeFormat) +
+           QStringLiteral("Z.jsonl");
 }
 
 qint64 ClipboardStore::CutoffMs() const
@@ -564,6 +617,11 @@ void ClipboardStore::TrimToCap()
     const int dropped = entries_.size() - max_entries_;
     DropFront(dropped);
     emit WindowShifted(0, 0, dropped, 0);
+}
+
+void ClipboardStore::PruneExpired()
+{
+    TrimByCutoff();
 }
 
 void ClipboardStore::TrimByCutoff()
@@ -673,7 +731,9 @@ void ClipboardStore::SaveImage(const QImage &image, ClipboardEntry &entry)
         return;
     }
 
-    const QString base = dirPath + "/" + hashHex;
+    // 文件名带上条目 id：每条记录有自己的图片文件，同一天的两张图不会互相覆盖，
+    // 删除一条记录也不会删掉另一条记录正在使用的文件
+    const QString base = dirPath + "/" + QString::number(entry.id) + "_" + hashHex;
     if (image.save(base + ".png", "PNG"))
     {
         entry.image_path = QDir(data_dir_).relativeFilePath(base + ".png");

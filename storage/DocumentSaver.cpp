@@ -1,14 +1,14 @@
 #include "DocumentSaver.h"
-#include <QFile>
 #include <QDir>
-#include <system_error>
+#include <QSaveFile>
 
 DocumentSaver::DocumentSaver()
     : dirty_(false), auto_save_enabled_(true)
 {
 }
 
-void DocumentSaver::Save(const std::filesystem::path &path, const std::string &content)
+bool DocumentSaver::Save(const std::filesystem::path &path, const std::string &content,
+                         QString *errorMessage)
 {
 
     QString dirPath = QString::fromStdWString(path.parent_path().wstring());
@@ -17,26 +17,37 @@ void DocumentSaver::Save(const std::filesystem::path &path, const std::string &c
         QDir().mkpath(dirPath);
     }
 
-    std::filesystem::path tmp_path = path;
-    tmp_path += ".tmp";
-
+    // QSaveFile 先写同目录的临时文件，commit() 时刷盘并替换目标文件。
+    // 打开失败、写入不完整（如磁盘已满）、替换失败（如目标文件被其他程序占用）
+    // 都会返回 false，临时文件被丢弃，原文件保持不变。
+    QSaveFile file(QString::fromStdWString(path.wstring()));
+    if (!file.open(QIODevice::WriteOnly))
     {
-        QString qpath = QString::fromStdWString(tmp_path.wstring());
-        QFile file(qpath);
-        if (!file.open(QIODevice::WriteOnly))
-            return;
-        file.write(content.data(), static_cast<qint64>(content.size()));
-        file.close();
+        if (errorMessage)
+            *errorMessage = file.errorString();
+        return false;
     }
 
-    std::error_code ec;
-    std::filesystem::rename(tmp_path, path, ec);
-
-    if (!ec)
+    const qint64 size = static_cast<qint64>(content.size());
+    if (file.write(content.data(), size) != size)
     {
-        dirty_ = false;
-        last_save_path_ = path;
+        // 先取错误信息：cancelWriting() 会把它改写成"已取消"
+        if (errorMessage)
+            *errorMessage = file.errorString();
+        file.cancelWriting();
+        return false;
     }
+
+    if (!file.commit())
+    {
+        if (errorMessage)
+            *errorMessage = file.errorString();
+        return false;
+    }
+
+    dirty_ = false;
+    last_save_path_ = path;
+    return true;
 }
 
 void DocumentSaver::MarkDirty()

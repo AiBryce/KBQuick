@@ -1,4 +1,5 @@
 #include "clipboard/ClipboardMonitor.h"
+#include "clipboard/ClipboardContent.h"
 #include "platform/Win32Utils.h"
 #include "app/Logger.h"
 #include <QClipboard>
@@ -115,8 +116,9 @@ void ClipboardMonitor::ProcessClipboard()
     if (!md)
         return;
 
+    // 图片还是文本：与编辑器粘贴共用同一判断（Office 内容按文本，其余有图片就按图片）
     CapturedContent content;
-    if (md->hasImage())
+    if (ClipboardContent::PrefersImage(md))
     {
         content.type = ContentType::Image;
         content.image = cb->image();
@@ -173,10 +175,18 @@ QByteArray ClipboardMonitor::HashText(const QString &text)
 
 QByteArray ClipboardMonitor::HashImage(const QImage &image)
 {
-    QImage scaledImg = image.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::FastTransformation);
-    scaledImg = scaledImg.convertToFormat(QImage::Format_RGB888);
-    return QCryptographicHash::hash(
-        QByteArray(reinterpret_cast<const char *>(scaledImg.constBits()),
-                   scaledImg.sizeInBytes()),
-        QCryptographicHash::Sha256);
+    // 对完整像素计算指纹。先缩到 32×32 再算，相似的截图会得到相同指纹，
+    // 连续复制时后一张会被当成重复而丢弃。
+    // 统一转成 ARGB32 并逐行计算（跳过行尾填充字节），同一张图不论原始格式都得到相同结果；
+    // 用 MD5 是为了速度（4K 截图约 33MB），这里只用于去重，不涉及安全。
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32);
+    QCryptographicHash hash(QCryptographicHash::Md5);
+    const qint32 dims[2] = {img.width(), img.height()};
+    hash.addData(QByteArrayView(reinterpret_cast<const char *>(dims), sizeof(dims)));
+    const qsizetype rowBytes = static_cast<qsizetype>(img.width()) * 4;
+    for (int y = 0; y < img.height(); ++y)
+    {
+        hash.addData(QByteArrayView(reinterpret_cast<const char *>(img.constScanLine(y)), rowBytes));
+    }
+    return hash.result();
 }

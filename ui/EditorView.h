@@ -1,5 +1,7 @@
 #pragma once
 #include <QWidget>
+#include <QByteArray>
+#include <QImage>
 #include <QVector>
 #include <QPair>
 #include <QStringList>
@@ -30,6 +32,13 @@ public:
     void ShowHome();
 
     void ShowEditor();
+
+    // 欢迎页显示时请求进入编辑器，否则回到欢迎页（Esc 的默认行为）
+    void ToggleHome();
+
+    // 把键盘焦点交给当前显示的部分（欢迎页或编辑器）。
+    // 不能直接 setFocus()：焦点代理是编辑器，欢迎页显示时编辑器是隐藏的
+    void FocusCurrentView();
 
     void ToggleLineNumbers();
 
@@ -68,8 +77,14 @@ signals:
 
     void SearchMatchCountChanged(int count);
 
+    // 欢迎页或编辑器里按下了 Esc，由 MainWindow 按当前模式决定如何处理
+    void EscapePressed();
+
     // 透传 SourceEditor 的媒体文件拖拽/粘贴信号（仅转发，不处理）
     void mediaFilesDropped(const QStringList &localFiles);
+
+    // 透传 SourceEditor 的图片数据粘贴信号（仅转发，不处理；参数含义见 MediaEditor::imagePasted）
+    void imagePasted(const QByteArray &encoded, const QString &suffix, const QImage &image);
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;

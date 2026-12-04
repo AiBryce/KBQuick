@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cwchar>
 #include <string>
 
 namespace Win32Utils
@@ -20,6 +21,21 @@ namespace Win32Utils
         if (!hwnd)
             return false;
         return ::SetForegroundWindow(hwnd) != FALSE;
+    }
+
+    // 是否为任务栏或托盘溢出区窗口。点击托盘图标时前台窗口就是它们，
+    // 关闭面板后把焦点"还原"给任务栏没有意义
+    inline bool IsTaskbarWindow(HWND hwnd)
+    {
+        if (!hwnd)
+            return false;
+        wchar_t cls[64] = {};
+        if (::GetClassNameW(hwnd, cls, static_cast<int>(sizeof(cls) / sizeof(cls[0]))) == 0)
+            return false;
+        return wcscmp(cls, L"Shell_TrayWnd") == 0 ||
+               wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+               wcscmp(cls, L"NotifyIconOverflowWindow") == 0 ||
+               wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") == 0;
     }
 
     inline bool IsWindows11OrGreater()

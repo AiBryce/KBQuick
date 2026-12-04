@@ -6,6 +6,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QFileInfo>
+#include <QDir>
 #include <QMouseEvent>
 #include <QKeyEvent>
 
@@ -129,10 +130,15 @@ void FileManagementView::SetupListWidget(QListWidget *list)
 
 void FileManagementView::HighlightCurrentFile(QListWidget *list, const QString &currentFile)
 {
+    // 路径可能来自不同来源（正/反斜杠、大小写不同），规范化后比较
+    if (currentFile.isEmpty())
+        return;
+    const QString current = QDir::cleanPath(QDir::fromNativeSeparators(currentFile));
     for (int i = 0; i < list->count(); ++i)
     {
         auto *item = list->item(i);
-        if (item->data(Qt::UserRole).toString() == currentFile)
+        const QString path = QDir::cleanPath(QDir::fromNativeSeparators(item->data(Qt::UserRole).toString()));
+        if (QString::compare(path, current, Qt::CaseInsensitive) == 0)
         {
             item->setBackground(QBrush(QColor("#d0d8e8")));
         }

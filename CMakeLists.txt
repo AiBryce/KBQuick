@@ -5,9 +5,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_AUTOMOC ON)
+# Compile resources/resources.qrc (window/tray icon ":/ICON_500x500.png")
+set(CMAKE_AUTORCC ON)
 
-# this is the Qt 6.8.3 path, if you have a different path, please change it
-set(CMAKE_PREFIX_PATH "C:/Qt/6.8.3/msvc2022_64")
+# Default Qt 6.8.3 location, used only as a fallback: list(APPEND) keeps any
+# -DCMAKE_PREFIX_PATH passed on the command line in front of it, whereas set()
+# would silently override it
+list(APPEND CMAKE_PREFIX_PATH "C:/Qt/6.8.3/msvc2022_64")
 
 # ── Logging Compilation Switch ─────────────────────────────────────
 # ON  = Debug mode, enable spdlog logging output, link spdlog + fmt
@@ -72,6 +76,9 @@ if(KBQUICK_ENABLE_LOGGING)
     set(SPDLOG_FMT_EXTERNAL ON)
     set(SPDLOG_BUILD_TESTS OFF)
     set(SPDLOG_BUILD_EXAMPLE OFF)
+    # Open log files with wide-char (UTF-16) paths so an install directory
+    # containing non-ASCII characters (e.g. Chinese) still gets a log file
+    set(SPDLOG_WCHAR_FILENAMES ON)
     add_subdirectory(third_party/spdlog-1.17.0 EXCLUDE_FROM_ALL)
 endif()
 
@@ -129,8 +136,10 @@ if(KBQUICK_ENABLE_LOGGING)
 endif()
 
 # ── windeployqt Minimal Deploy Qt Runtime ──────────────────
+# Look next to the Qt that find_package() actually picked (Qt6_DIR = <prefix>/lib/cmake/Qt6)
+get_filename_component(KBQUICK_QT_BIN_DIR "${Qt6_DIR}/../../../bin" ABSOLUTE)
 find_program(WINDEPLOYQT_EXECUTABLE windeployqt
-    HINTS "C:/Qt/6.8.3/msvc2022_64/bin"
+    HINTS "${KBQUICK_QT_BIN_DIR}" "C:/Qt/6.8.3/msvc2022_64/bin"
     REQUIRED
 )
 

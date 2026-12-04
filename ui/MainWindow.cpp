@@ -76,17 +76,10 @@ MainWindow::MainWindow(QWidget *parent)
     shortcut_search_prev_ = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F3), this);
     connect(shortcut_search_prev_, &QShortcut::activated, this, &MainWindow::SearchPrevRequested);
 
-    shortcut_esc_ = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-    shortcut_esc_->setContext(Qt::ApplicationShortcut);
-    connect(shortcut_esc_, &QShortcut::activated, this, [this]()
-            {
-        if (GetStatusBarMode() == StatusBarMode::Search) {
-            ExitSearchMode();
-        } else if (GetStatusBarMode() == StatusBarMode::FileManagement) {
-            ExitFileManagement();
-        } else if (GetStatusBarMode() == StatusBarMode::StatusIndicator) {
-            ExitStatusIndicator();
-        } });
+    // Esc 不再用 ApplicationShortcut：快捷键先于 keyPressEvent 处理，会截走输入框、列表、
+    // 欢迎页乃至剪贴板面板（另一个窗口）的 Esc。改为各控件自己处理 Esc，
+    // 编辑区（欢迎页/编辑器）未处理的 Esc 由 EditorView 发出 EscapePressed，在这里按模式分派。
+    connect(editor_, &EditorView::EscapePressed, this, &MainWindow::HandleEscape);
 
     UpdateStatusInfo("KBQuick", 0, 0);
 }
@@ -273,6 +266,7 @@ void MainWindow::InitStatusBar()
 
     search_input_->installEventFilter(this);
     file_mgmt_rename_edit_->installEventFilter(this);
+    file_mgmt_name_label_->installEventFilter(this);
 
     status_stack_->setCurrentIndex(0);
 }
@@ -351,6 +345,37 @@ void MainWindow::UpdateStatusInfo(const QString &doc_name, int line, int col)
     }
 }
 
+void MainWindow::HandleEscape()
+{
+    switch (GetStatusBarMode())
+    {
+    case StatusBarMode::Search:
+        ExitSearchMode();
+        break;
+    case StatusBarMode::FileManagement:
+        if (renaming_in_statusbar_)
+            CancelRename();
+        else
+            ExitFileManagement();
+        break;
+    case StatusBarMode::StatusIndicator:
+        ExitStatusIndicator();
+        break;
+    case StatusBarMode::Normal:
+        editor_->ToggleHome();
+        break;
+    }
+}
+
+void MainWindow::SetDocumentName(const QString &doc_name)
+{
+    current_doc_name_ = doc_name;
+    if (status_left_)
+    {
+        status_left_->setText(doc_name);
+    }
+}
+
 void MainWindow::EnterSearchMode()
 {
     if (GetStatusBarMode() == StatusBarMode::Search)
@@ -379,7 +404,7 @@ void MainWindow::ExitSearchMode()
     search_match_count_->clear();
     emit SearchClosed();
 
-    editor_->GetSourceEditor()->scintilla()->setFocus();
+    editor_->FocusCurrentView();
 }
 
 void MainWindow::EnterFileManagement(const QStringList &workDirFiles,
@@ -416,10 +441,10 @@ void MainWindow::EnterFileManagement(const QStringList &workDirFiles,
                 this, &MainWindow::ExitFileManagement);
     }
 
-    auto *central = centralWidget();
-    auto *layout = central->layout();
+    // 插到最前面（编辑器位置），放在底栏之上；addWidget 会追加到底栏之后，把底栏挤到顶部
+    auto *layout = qobject_cast<QBoxLayout *>(centralWidget()->layout());
     editor_->hide();
-    layout->addWidget(file_mgmt_view_);
+    layout->insertWidget(0, file_mgmt_view_, 1);
     file_mgmt_view_->show();
 
     file_mgmt_view_->FocusInitial();
@@ -433,6 +458,10 @@ void MainWindow::EnterFileManagement(const QStringList &workDirFiles,
 
 void MainWindow::ExitFileManagement()
 {
+    // 退出时结束未完成的重命名，否则下次进入文件管理会看到残留的输入框
+    if (renaming_in_statusbar_)
+        CancelRename();
+
     if (file_mgmt_view_)
     {
         file_mgmt_view_->hide();
@@ -442,7 +471,7 @@ void MainWindow::ExitFileManagement()
     }
 
     editor_->show();
-    editor_->GetSourceEditor()->scintilla()->setFocus();
+    editor_->FocusCurrentView();
     SetStatusBarMode(StatusBarMode::Normal);
 }
 
@@ -455,7 +484,8 @@ void MainWindow::SetIndicatorColor(const QColor &color)
     }
 }
 
-void MainWindow::EnterStatusIndicator(bool saved, const QString &saveTime, const QString &docPath)
+void MainWindow::EnterStatusIndicator(bool saved, const QString &saveTime, const QString &docPath,
+                                      int pendingImages)
 {
 
     if (GetStatusBarMode() == StatusBarMode::Search)
@@ -472,12 +502,11 @@ void MainWindow::EnterStatusIndicator(bool saved, const QString &saveTime, const
                 this, &MainWindow::ExitStatusIndicator);
     }
 
-    status_view_->UpdateStatus(saved, saveTime, docPath);
+    status_view_->UpdateStatus(saved, saveTime, docPath, pendingImages);
 
-    auto *central = centralWidget();
-    auto *layout = central->layout();
+    auto *layout = qobject_cast<QBoxLayout *>(centralWidget()->layout());
     editor_->hide();
-    layout->addWidget(status_view_);
+    layout->insertWidget(0, status_view_, 1);
     status_view_->show();
 
     status_view_->setFocus();
@@ -496,7 +525,7 @@ void MainWindow::ExitStatusIndicator()
     }
 
     editor_->show();
-    editor_->GetSourceEditor()->scintilla()->setFocus();
+    editor_->FocusCurrentView();
     SetStatusBarMode(StatusBarMode::Normal);
 }
 
@@ -542,6 +571,9 @@ void MainWindow::PerformSearch()
 
 void MainWindow::StartRenameInStatusBar()
 {
+    // 输入框只在文件管理页上可见
+    if (GetStatusBarMode() != StatusBarMode::FileManagement)
+        return;
     renaming_in_statusbar_ = true;
     file_mgmt_name_label_->hide();
     file_mgmt_rename_edit_->show();
@@ -574,7 +606,9 @@ void MainWindow::CancelRename()
 void MainWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
-    editor_->setFocus();
+    // 文件管理/待处理项视图打开时焦点留给它们（它们自己处理 Esc）
+    if (GetStatusBarMode() == StatusBarMode::Normal)
+        editor_->FocusCurrentView();
     emit WindowShown();
 }
 
@@ -605,19 +639,22 @@ void MainWindow::closeEvent(QCloseEvent *event)
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
 
+    // 普通模式下双击文件名（含 Ctrl+双击）进入文件管理。
+    // 重命名输入框在文件管理页上，普通模式下 Ctrl+双击开始重命名会得到一个看不见的输入框
     if (obj == status_left_ && event->type() == QEvent::MouseButtonDblClick)
     {
+        emit StatusBarLeftDoubleClicked();
+        return true;
+    }
+
+    // 文件管理模式下 Ctrl+双击底栏文件名进入重命名
+    if (obj == file_mgmt_name_label_ && event->type() == QEvent::MouseButtonDblClick)
+    {
         auto *me = static_cast<QMouseEvent *>(event);
-        if (me->modifiers() & Qt::ControlModifier)
+        if ((me->modifiers() & Qt::ControlModifier) &&
+            GetStatusBarMode() == StatusBarMode::FileManagement && !renaming_in_statusbar_)
         {
-            if (GetStatusBarMode() == StatusBarMode::Normal && !renaming_in_statusbar_)
-            {
-                StartRenameInStatusBar();
-            }
-        }
-        else
-        {
-            emit StatusBarLeftDoubleClicked();
+            StartRenameInStatusBar();
         }
         return true;
     }
@@ -682,6 +719,10 @@ void MainWindow::changeEvent(QEvent *event)
         if (!isActiveWindow() && isVisible())
         {
             emit FocusLost();
+        }
+        else if (isActiveWindow())
+        {
+            emit Activated();
         }
     }
     QMainWindow::changeEvent(event);

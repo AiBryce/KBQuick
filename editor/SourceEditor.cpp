@@ -81,6 +81,8 @@ SourceEditor::SourceEditor(QWidget *parent)
     // 信号到信号：直接转发媒体文件拖拽/粘贴事件
     connect(sci_, &MediaEditor::mediaFilesDropped,
             this, &SourceEditor::mediaFilesDropped);
+    connect(sci_, &MediaEditor::imagePasted,
+            this, &SourceEditor::imagePasted);
 
     undo_break_timer_ = new QTimer(this);
     undo_break_timer_->setSingleShot(true);
@@ -178,8 +180,24 @@ void SourceEditor::insertMarkdown(const QString &mdText)
     if (mdText.isEmpty() || sci_->isReadOnly())
         return;
 
-    // 单次 insert 本身即一个 undo 动作，无需手动包裹 BEGIN/ENDUNDOACTION
-    sci_->insert(mdText);
+    // 多行引用用 "\n" 拼接；换成文档当前的换行符，避免在 CRLF 文档里混入单独的 LF
+    QString text = mdText;
+    switch (sci_->eolMode())
+    {
+    case QsciScintilla::EolWindows:
+        text.replace(QLatin1Char('\n'), QLatin1String("\r\n"));
+        break;
+    case QsciScintilla::EolMac:
+        text.replace(QLatin1Char('\n'), QLatin1Char('\r'));
+        break;
+    default:
+        break;
+    }
+
+    // 与普通粘贴一致：替换选中内容（没有选区时在光标处插入），光标移到插入内容之后。
+    // insert() 不移动光标，连续粘贴时后一个引用会出现在前一个之前。
+    // SCI_REPLACESEL 本身是一个 undo 动作。
+    sci_->replaceSelectedText(text);
 }
 
 void SourceEditor::toggleLineNumbers()

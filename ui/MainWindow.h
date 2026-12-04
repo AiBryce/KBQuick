@@ -32,6 +32,9 @@ public:
 
     void UpdateStatusInfo(const QString &doc_name, int line, int col);
 
+    // 只更新底栏左侧的文档名，不改动右侧的行列号
+    void SetDocumentName(const QString &doc_name);
+
     enum class StatusBarMode
     {
         Normal,
@@ -54,7 +57,8 @@ public:
 
     void ExitFileManagement();
 
-    void EnterStatusIndicator(bool saved, const QString &saveTime, const QString &docPath);
+    void EnterStatusIndicator(bool saved, const QString &saveTime, const QString &docPath,
+                              int pendingImages = 0);
 
     void ExitStatusIndicator();
 
@@ -68,6 +72,10 @@ public:
 
     void UpdateSearchMatchCount(int count);
 
+    // 按当前模式处理 Esc：退出搜索/文件管理（重命名中则取消重命名）/待处理项，
+    // 普通模式下在编辑器与欢迎页之间切换
+    void HandleEscape();
+
 signals:
 
     void WindowHidden();
@@ -75,6 +83,9 @@ signals:
     void WindowShown();
 
     void FocusLost();
+
+    // 窗口变为活动窗口（Alt+Z 呼出、切换回来时）
+    void Activated();
 
     void RenameRequested(const QString &filePath, const QString &newName);
 
@@ -169,7 +180,6 @@ private:
     QShortcut *shortcut_search_;
     QShortcut *shortcut_search_next_;
     QShortcut *shortcut_search_prev_;
-    QShortcut *shortcut_esc_;
 
     QString current_doc_name_;
     QString selected_file_path_;

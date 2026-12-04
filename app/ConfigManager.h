@@ -46,6 +46,13 @@ public:
 
     bool HasWorkDocument() const;
 
+    // 统一路径写法：正斜杠 + cleanPath。std::filesystem 拼出的 "D:/Notes\a.kbqnote"
+    // 和 Qt 给出的 "D:/Notes/a.kbqnote" 按字符串比较不相等，会造成最近文件重复、高亮失效
+    static QString NormalizePath(const QString &path);
+
+    // 规范化后比较两个路径是否指向同一位置（Windows 下不区分大小写）
+    static bool SamePath(const QString &a, const QString &b);
+
     int GetClipboardMaxEntries() const { return clipboard_max_entries_; }
 
     void SetClipboardMaxEntries(int max)

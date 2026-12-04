@@ -1,6 +1,6 @@
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
-# KBQuick Demo V0.15.0
+# KBQuick Demo V0.16.1
 
 A simple and fast local text editor with Markdown support. It combines QScintilla-based pure-text editing with embedded cmark-gfm parsing and real-time browser preview, offering low memory usage, background residency, and one-key invocation via a global hotkey.
 
@@ -26,12 +26,12 @@ KBQuick is a local, native Markdown editor for Windows, built around the princip
 - **One folder, one document**: Each document is a `.kbqnote` folder (backward-compatible with the legacy `.note`), keeping Markdown text and image assets together for easy packaging, transfer, and backup
 - **Background residency**: After startup, minimizes to the system tray and takes no taskbar space
 - **Global hotkey**: Press `Alt + Z` to summon/hide the window
-- **Autosave**: Debounced save 500 ms after typing stops (with a dirty-flag check); documents are saved before switching
+- **Autosave**: Debounced save 500 ms after typing stops (with a dirty-flag check); documents are saved before switching; if a save fails, the original file is left untouched, the status block stays red, and the save is retried every 3 seconds
 - **Floating line-number overlay**: Double-click the line/column area on the right side of the status bar to toggle the overlay; it auto-hides while scrolling (performance optimization) and can be dismissed by clicking it
 - **Search**: Ctrl+Alt+/ opens the search bar with text search, case-sensitive, whole-word, and regex matching plus match highlighting; F3/Shift+F3 navigate matches; plain-text search uses the native Scintilla API (zero copy)
 - **Editor enhancements**: Bracket-match highlighting, visual line-wrap markers, whitespace visualization (indentation trailing spaces shown as small dots), current-line highlighting, multiple cursors/rectangular selection (Ctrl+click for multiple cursors, Alt+drag for rectangular selection), zoom (Ctrl+wheel / Ctrl+= / Ctrl+- / Ctrl+0), and a dark-gray background for selected text
 - **File management**: Double-click the file name in the status bar to enter the file-management view; the left pane lists working-directory files and the right pane lists recently opened files; double-click to open, Esc to exit
-- **File renaming**: Rename the current file from the editor's context menu; in file-management mode, Ctrl+double-click a list item or the status-bar file name to enter rename mode; Enter confirms, Esc cancels, and duplicate names are detected
+- **File renaming**: Rename the current file from the editor's context menu; in file-management mode, Ctrl+double-click a list item or the status-bar file name to enter rename mode; Enter confirms, Esc cancels, duplicate names are detected, and case-only renames are supported; `\ / : * ? " < > |` and reserved Windows names such as CON or NUL are rejected
 - **Status indicator**: The status color block at the far left of the status bar reflects the document's save state in real time (green = saved, red = unsaved); double-click it to open the pending-items view for details
 - **Recent files**: Automatically records the 20 most recently opened documents, persisted to the configuration file
 - **Launch at startup**: Can register a Windows startup entry to silently reside in the background after boot
@@ -80,6 +80,10 @@ MyDoc.kbqnote/
 └── assets/         # Asset files (images, etc.)
 ```
 
+If another program (a sync client or another editor) modifies `content.md`: when KBQuick has no unsaved changes, the document is reloaded automatically when you switch back to the window; when it does, the version on disk is first saved as `content.external-<time>.md` in the same folder before KBQuick writes its content, so neither set of changes is lost.
+
+`content.md` is read and written as UTF-8. UTF-16 files with a BOM and non-UTF-8 files (decoded with the system default code page, e.g. GBK) are converted when opened, with a notice showing the original encoding; later saves write UTF-8.
+
 ---
 
 ## How It Works
@@ -93,11 +97,12 @@ MyDoc.kbqnote/
 
 - The app checks whether a working document is already set:
   - **First run (not set)**: the "Select Working Directory" dialog appears → the user chooses a folder → the app creates a new `.kbqnote` document in that folder → opens it in the editor
-  - **Working document already set**: the editor opens directly and loads that document
+  - **Working document already set**: the editor opens directly and loads that document; if the document content cannot be read, the reason is shown and the app stays on the welcome screen, and clicking again retries
+- In autostart mode (`--autostart`), if the working document is temporarily unavailable (for example, its drive is not connected yet), summoning the window shows the welcome screen, and clicking it retries opening the document
 
 ### 3. Switching Between Editor and Welcome Screen
 
-- **To the welcome screen**: press Esc in the editor
+- **To the welcome screen**: press Esc in the editor (with multiple cursors or a rectangular selection, the first Esc cancels them; while search, file management, or the pending-items view is open, Esc exits that mode first)
 - **Back to the editor**: click anywhere on the welcome screen or press Esc
 
 ### 4. Core Operations
@@ -138,13 +143,14 @@ MyDoc.kbqnote/
 The status color block at the far left of the status bar reflects the current document's save state in real time:
 
 - **Green**: the document is saved with no unsaved changes
-- **Red**: the document has unsaved changes (turns red automatically after editing and back to green after saving)
+- **Red**: the document has unsaved changes (turns red automatically after editing and back to green after saving; stays red if a save fails)
 
 **When the color changes**:
 
 - Opening a document → green
 - After editing (the autosave timer is armed) → red
 - After saving (manual Ctrl+S or autosave) → green
+- When a save fails → stays red and a dialog shows the reason (autosave reports a run of consecutive failures only once; Ctrl+S reports every failure), then the save is retried every 3 seconds
 
 **Pending-items view**: double-click the status color block to replace the edit area with the pending-items panel, which shows:
 
@@ -158,7 +164,7 @@ Currently the pending-items view only contains the document save state as a noti
 
 ### 8. Unified Rules for Switching Documents
 
-Whenever the current document is switched via Ctrl+N, Ctrl+O, Ctrl+Shift+S, or similar operations, **the current document is always saved first**, and only then does the switch proceed.
+Whenever the current document is switched via Ctrl+N, Ctrl+O, Ctrl+Shift+S, or similar operations, **the current document is always saved first**, and only then does the switch proceed. If that save fails, the reason is shown and the switch is cancelled, leaving the unsaved changes in the editor. The tray menu's "Exit" also asks for confirmation when the save fails.
 
 ### 9. Clipboard History Panel
 
@@ -198,7 +204,9 @@ cmake --build build --config Release
 # Deploys the Qt runtime + runtime/ automatically
 ```
 
-> **Logging build switch**: the `KBQUICK_ENABLE_LOGGING` option controls whether spdlog logging is enabled (default `ON`). After toggling it, you must re-run `cmake -B build`; running only `cmake --build` is not enough.
+> **Logging build switch**: the `KBQUICK_ENABLE_LOGGING` option controls whether spdlog logging is enabled (default `ON`; `build-release.ps1` turns it off). After toggling it, you must re-run `cmake -B build`; running only `cmake --build` is not enough.
+>
+> **Qt path**: a `-DCMAKE_PREFIX_PATH` passed on the command line takes precedence; without it, CMake falls back to `C:/Qt/6.8.3/msvc2022_64`.
 
 Or use the build scripts (committed as templates with empty environment paths; fill in your local paths at the top before running: `$vcvars`, `$cmake`, `$windeployqt`, `$qtPrefix`):
 
@@ -207,12 +215,12 @@ Or use the build scripts (committed as templates with empty environment paths; f
 .\build-debug.ps1     # Debug build
 ```
 
-Both scripts are equivalent to the manual commands above and automatically perform "clean → configure → build → windeployqt Qt runtime deployment". Differences:
+Both scripts are essentially equivalent to the manual commands above (the release script additionally disables logging) and automatically perform "clean → configure → build → windeployqt Qt runtime deployment". Differences:
 
-| Script | CMake config | windeployqt | Output directory | Use case |
-| --- | --- | --- | --- | --- |
-| `build-release.ps1` | `--config Release` | `--release` | `build-release\Release\KBQuick.exe` | Release / distribution |
-| `build-debug.ps1` | `--config Debug` | `--debug` | `build-debug\Debug\KBQuick.exe` | Development / debugging (with debug symbols) |
+| Script | CMake config | Logging | windeployqt | Output directory | Use case |
+| --- | --- | --- | --- | --- | --- |
+| `build-release.ps1` | `--config Release` | Off (`-DKBQUICK_ENABLE_LOGGING=OFF`) | `--release` | `build-release\Release\KBQuick.exe` | Release / distribution |
+| `build-debug.ps1` | `--config Debug` | On (default) | `--debug` | `build-debug\Debug\KBQuick.exe` | Development / debugging (with debug symbols) |
 
 > Notes:
 > - `build-release.ps1` / `build-debug.ps1` replace the legacy `build.ps1` / `build.bat`; the old scripts are no longer used.
@@ -356,6 +364,55 @@ KBQuick creates `clipboard_data/` next to the executable to store clipboard hist
 ---
 
 # Changelog
+
+## v0.16.1
+
+**Editing and search**
+- Regex search matches no longer drift by one more position per line from the second line on (CRLF line endings and emoji caused offsets); `.` no longer matches the `\r` at the end of a line.
+- Starting a search, or typing into the search box, stops at the first match after the cursor instead of skipping it.
+- Autosave no longer resets the status bar's line/column to "Line 1, Col 0".
+- After inserting an image/video reference, the cursor moves past it, so consecutive pastes keep their order; a selection is replaced; multi-line references use the document's line endings.
+- Images and videos whose file names contain spaces, parentheses, `%`, `#`, or `?` now render after insertion (reference paths are percent-encoded); square brackets in file names are escaped.
+- Esc now behaves as documented: Esc in the editor goes to the welcome screen, Esc on the welcome screen enters the editor, Esc while renaming cancels the rename; while search, file management, or the pending-items view is open, Esc exits that mode first.
+- Documents containing `\0` are no longer truncated at that byte; non-UTF-8 files (GBK, UTF-16) are converted when opened, with a notice showing the original encoding, instead of being garbled on the first save.
+- When another program modifies `content.md`: with no unsaved changes, the document is reloaded when you switch back to the window; with unsaved changes, the version on disk is saved as `content.external-<time>.md` before saving, instead of being overwritten.
+
+**File management and renaming**
+- The file-management and pending-items views appear above the status bar instead of pushing it to the top of the window.
+- In file-management mode, Ctrl+double-clicking the status-bar file name starts a rename; in normal mode, Ctrl+double-click no longer enters an invisible rename state; leaving file management cancels an unfinished rename.
+- Renaming no longer leaves duplicate or stale entries in the recent-files list, and the current-file highlight keeps working; case-only renames are supported; invalid characters and reserved Windows names are rejected, so a document cannot be moved out of its folder; the status-bar file name changes only when the current document is renamed; renaming the working document no longer breaks the next startup.
+- After renaming the current document, images in the browser preview keep working; clearing the document also refreshes the preview.
+- The preview page is written to a temporary file and then replaced as a whole, so the browser never loads a half-written page and stops auto-refreshing.
+
+**Clipboard history**
+- Esc and Ctrl+C work in the clipboard panel (Ctrl+C copies the original entry rather than the list's display text, and no longer records an extra history entry); the panel closes when it loses focus.
+- After opening the panel from the tray, closing it no longer "restores" focus to the taskbar; with the taskbar at the top of the screen, the panel opens downward instead of being only about 60 px tall.
+- Image fingerprints are computed over all pixels, so similar screenshots are no longer dropped as duplicates; each entry gets its own image file, so images no longer overwrite each other.
+- Previews are shown as plain text (copied HTML source is no longer rendered), and only the beginning of very long text is previewed, so hovering no longer stalls; content copied from Excel or Word is recorded as text.
+- The tray menu's "Pause Monitoring" check state now matches the configuration.
+- Fixed several latent issues in clipboard storage: entry ids no longer restart from 1 when the newest shard has fully expired; rewriting a shard no longer writes not-yet-appended entries and creates duplicates; shard file names use UTC and are sorted by time, so daylight-saving changes no longer reorder them; entries beyond the display window are pruned when the panel opens; startup reads only the last shard.
+
+**Window and system**
+- Holding Alt+Z no longer makes the window flicker between shown and hidden; Alt+Z restores a minimized window.
+- Window position and size are saved on exit, including when exiting from the tray while the window is hidden.
+- The tray icon is removed and the main window is released on exit, so no stale tray icon is left behind.
+- Dropping media files no longer keeps File Explorer waiting until the dialog closes and the files are copied; a wait cursor is shown while copying.
+- Fixed a crash when opening the pending-items view if the save time in `meta.json` is negative.
+
+**Build and logging**
+- The async logger thread is shut down before exit, so exiting no longer hangs and the last log lines are no longer lost; the log file is also created when the install path contains non-ASCII characters (e.g. Chinese).
+- `build-release.ps1` disables logging (zero-overhead release).
+- CMake no longer overrides a `-DCMAKE_PREFIX_PATH` passed on the command line; windeployqt is looked up in the Qt installation actually in use first; AUTORCC is enabled, so the icon in `resources.qrc` is compiled into the program.
+
+## v0.16.0
+
+- **Failed saves are no longer shown as saved**: Saving now writes a temporary file, flushes it to disk, and only then replaces `content.md`. If opening, writing (including a full disk), or replacing (the file is locked by another program) fails, the original file is left untouched, the document stays unsaved with a red status block, and the save is retried every 3 seconds; a failed autosave reports the reason once, and a failed Ctrl+S reports it every time.
+- **Unsaved changes are kept when a save fails**: Before Ctrl+N, Ctrl+O, Ctrl+Shift+S, or opening a document from file management, a failed save of the current document shows the reason and cancels the switch; the tray menu's "Exit" asks for confirmation if the save fails.
+- **Unreadable documents are no longer opened as empty**: If `content.md` cannot be read, the reason is shown and opening is cancelled, so a later autosave cannot overwrite the file with empty content.
+- **Autostart with an unavailable working document**: If the working document's drive is not connected yet or the document cannot be read, summoning the window shows the welcome screen, and clicking it retries opening instead of entering a blank editor that cannot be saved.
+- **Creating a document never overwrites existing content**: Existing items with the same name (including hidden folders and files) are skipped, and new documents are only created in a brand-new folder; if creation or writing fails, the reason is shown and the partially created files are removed.
+- **Correct exit on duplicate launch and elevation**: When another instance is already running, after choosing "Rerun as administrator", or when the window fails to be created, the current process now exits instead of lingering in the background.
+- **Exit cleanup on sign-out/shutdown**: Exit cleanup (saving the document, clipboard history, and settings) now runs from Qt's `aboutToQuit` signal, so it also runs when Windows signs out or shuts down.
 
 ## v0.15.0
 

@@ -40,6 +40,8 @@ EditorView::EditorView(QWidget *parent)
     // 信号到信号：仅转发媒体文件拖拽/粘贴事件，决策与文件 IO 交由上层处理
     connect(source_editor_, &SourceEditor::mediaFilesDropped,
             this, &EditorView::mediaFilesDropped);
+    connect(source_editor_, &SourceEditor::imagePasted,
+            this, &EditorView::imagePasted);
 
     connect(source_editor_->scintilla(), &QsciScintilla::cursorPositionChanged,
             this, &EditorView::CursorMoved);
@@ -99,6 +101,8 @@ void EditorView::InitHomeWidget()
 {
     home_widget_ = new QWidget(this);
     home_widget_->setStyleSheet("background: white;");
+    // 欢迎页需要能获得键盘焦点，才能响应 Esc
+    home_widget_->setFocusPolicy(Qt::StrongFocus);
 
     auto *outerLayout = new QVBoxLayout(home_widget_);
     outerLayout->setContentsMargins(0, 0, 0, 0);
@@ -116,7 +120,7 @@ void EditorView::InitHomeWidget()
     contentLayout->setSpacing(12);
 
     home_title_ = new QLabel(contentWidget);
-    home_title_->setText("KBQuick Demo V0.15.0 from Bryce Ai");
+    home_title_->setText("KBQuick Demo V0.16.1 from Bryce Ai");
     home_title_->setStyleSheet("font-size: 20px; font-weight: bold; color: #333;");
     home_title_->setAlignment(Qt::AlignCenter);
 
@@ -176,7 +180,7 @@ void EditorView::ShowHome()
     home_visible_ = true;
     source_editor_->hide();
     home_widget_->show();
-    setFocus();
+    FocusCurrentView();
 }
 
 void EditorView::ShowEditor()
@@ -184,7 +188,25 @@ void EditorView::ShowEditor()
     home_visible_ = false;
     home_widget_->hide();
     source_editor_->show();
-    source_editor_->setFocus();
+    FocusCurrentView();
+}
+
+void EditorView::ToggleHome()
+{
+    if (home_visible_)
+        emit EnterEditorRequested();
+    else
+        ShowHome();
+}
+
+void EditorView::FocusCurrentView()
+{
+    // 欢迎页自己接收焦点：它不处理的按键（如 Esc）会传给 EditorView::keyPressEvent。
+    // 焦点留在隐藏的编辑器上时，欢迎页收不到 Esc
+    if (home_visible_)
+        home_widget_->setFocus();
+    else
+        source_editor_->setFocus();
 }
 
 void EditorView::ToggleLineNumbers()
@@ -199,16 +221,11 @@ bool EditorView::IsHomeVisible() const
 
 void EditorView::keyPressEvent(QKeyEvent *event)
 {
+    // 欢迎页和编辑器（MediaEditor 会把 Esc 交给这里）的 Esc 都汇总到 MainWindow：
+    // 搜索/文件管理等模式下 Esc 应先退出该模式，而不是切换欢迎页
     if (event->key() == Qt::Key_Escape)
     {
-        if (home_visible_)
-        {
-            emit EnterEditorRequested();
-        }
-        else
-        {
-            ShowHome();
-        }
+        emit EscapePressed();
         event->accept();
         return;
     }
@@ -245,7 +262,19 @@ void EditorView::SetDocument(Document *doc)
     auto *sci = source_editor_->scintilla();
 
     sci->SendScintilla(QsciScintillaBase::SCI_SETUNDOCOLLECTION, 0);
-    source_editor_->setText(QString::fromStdString(doc_->Text()));
+    // 按字节长度直接写入 UTF-8 文本：QsciScintilla::setText 走 SCI_SETTEXT，
+    // 以 \0 结尾计算长度，内容里含 \0 时会从那里截断，之后保存就会丢掉后面的内容
+    {
+        const std::string text = doc_->Text();
+        sci->SendScintilla(QsciScintillaBase::SCI_CLEARALL);
+        if (!text.empty())
+        {
+            // wParam 用 uintptr_t，精确匹配 (uintptr_t, const char *) 重载，避免与 QColor 重载歧义
+            sci->SendScintilla(QsciScintillaBase::SCI_APPENDTEXT,
+                               static_cast<uintptr_t>(text.size()), text.data());
+        }
+        sci->SendScintilla(QsciScintillaBase::SCI_GOTOPOS, 0);
+    }
 
     sci->SendScintilla(QsciScintillaBase::SCI_SETUNDOCOLLECTION, 1);
 
@@ -357,16 +386,41 @@ int EditorView::FindAllMatches(const QString &pattern, bool caseSensitive,
         sci->SendScintilla(QsciScintillaBase::SCI_GETTEXT, docLen + 1, rawBytes.data());
         rawBytes.resize(docLen);
 
-        QString text = QString::fromUtf8(rawBytes);
-
-        text.remove('\r');
+        // 保留 \r：匹配位置要换算回 Scintilla 的字节位置，删掉 \r 会让第 N 行的结果前移 N 个字节。
+        // 模式前加 (*ANYCRLF)，让 . 和 $ 把 \r、\n、\r\n 都当作换行，. 不会匹配到行尾的 \r。
+        const QString text = QString::fromUtf8(rawBytes);
 
         QRegularExpression::PatternOptions opts = QRegularExpression::UseUnicodePropertiesOption;
         if (!caseSensitive)
             opts |= QRegularExpression::CaseInsensitiveOption;
-        QRegularExpression re(pattern, opts);
+        QRegularExpression re(QStringLiteral("(*ANYCRLF)") + pattern, opts);
         if (!re.isValid())
             return 0;
+
+        // QString 下标是 UTF-16 码元，Scintilla 位置是 UTF-8 字节。
+        // 匹配按从前到后的顺序给出且互不重叠，所以从上一次换算的位置继续累加即可（整体线性）。
+        // 不能用 SCI_POSITIONRELATIVE：它按字符计数，emoji 在 UTF-16 里占 2 个码元，会产生额外偏移。
+        qsizetype scannedIndex = 0;
+        int scannedBytes = 0;
+        auto toBytePos = [&](qsizetype index) -> int
+        {
+            for (; scannedIndex < index; ++scannedIndex)
+            {
+                const char16_t u = text.at(scannedIndex).unicode();
+                if (u < 0x80)
+                    scannedBytes += 1;
+                else if (u < 0x800)
+                    scannedBytes += 2;
+                else if (QChar::isHighSurrogate(u))
+                    scannedBytes += 4; // 代理对共 4 字节，计在高位代理上
+                else if (QChar::isLowSurrogate(u))
+                    scannedBytes += 0;
+                else
+                    scannedBytes += 3;
+            }
+            return scannedBytes;
+        };
+
         QRegularExpressionMatchIterator it = re.globalMatch(text);
         while (it.hasNext())
         {
@@ -382,10 +436,8 @@ int EditorView::FindAllMatches(const QString &pattern, bool caseSensitive,
                     continue;
             }
 
-            int byteStart = sci->SendScintilla(QsciScintillaBase::SCI_POSITIONRELATIVE,
-                                               0, match.capturedStart());
-            int byteEnd = sci->SendScintilla(QsciScintillaBase::SCI_POSITIONRELATIVE,
-                                             0, match.capturedEnd());
+            const int byteStart = toBytePos(match.capturedStart());
+            const int byteEnd = toBytePos(match.capturedEnd());
             search_matches_.append({byteStart, byteEnd - byteStart});
         }
     }
@@ -423,17 +475,21 @@ void EditorView::Search(const QString &pattern, bool caseSensitive,
                                match.first, qMin(match.second, totalLen - match.first));
     }
 
-    int cursorPos = sci->SendScintilla(QsciScintillaBase::SCI_GETCURRENTPOS);
-    current_match_index_ = 0;
+    // 以选区起点为锚点：搜索后当前匹配处于选中状态，选区终点在匹配之后；
+    // 用终点（光标位置）当锚点，边输入边搜索时每输入一个字都会跳到下一个匹配
+    const int anchor = sci->SendScintilla(QsciScintillaBase::SCI_GETSELECTIONSTART);
+    int first = 0; // 锚点之后没有匹配时回绕到第一个
     for (int i = 0; i < search_matches_.size(); ++i)
     {
-        if (search_matches_[i].first >= cursorPos)
+        if (search_matches_[i].first >= anchor)
         {
-            current_match_index_ = i;
+            first = i;
             break;
         }
     }
 
+    // DoSearch(true) 会先把下标加一，这里预先减一，让它正好停在 first 上
+    current_match_index_ = first - 1;
     DoSearch(true);
 }
 

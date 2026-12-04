@@ -70,9 +70,14 @@ public:
 protected:
     void focusOutEvent(QFocusEvent *event) override;
 
+    void changeEvent(QEvent *event) override;
+
     bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
+    // 稍后检查面板是否已失去焦点（且鼠标不在面板/预览上），是则关闭面板
+    void ScheduleDismissCheck();
+
     QListWidgetItem *CreateItem(const ClipboardEntry &entry);
 
     void RefreshItems();

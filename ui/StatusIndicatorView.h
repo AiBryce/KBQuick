@@ -11,7 +11,9 @@ class StatusIndicatorView : public QWidget
 public:
     explicit StatusIndicatorView(QWidget *parent = nullptr);
 
-    void UpdateStatus(bool saved, const QString &saveTime, const QString &docPath);
+    // pendingImages：正在后台保存的粘贴图片数量，大于 0 时额外显示一行橙色提示
+    void UpdateStatus(bool saved, const QString &saveTime, const QString &docPath,
+                      int pendingImages = 0);
 
 signals:
 
@@ -25,4 +27,5 @@ private:
     QLabel *status_text_;
     QLabel *save_time_label_;
     QLabel *doc_path_label_;
+    QLabel *pending_images_label_;
 };

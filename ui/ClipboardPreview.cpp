@@ -28,6 +28,8 @@ ClipboardPreview::ClipboardPreview(QWidget *parent)
     content_label_ = new QLabel(content_widget_);
     content_label_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     content_label_->setWordWrap(true);
+    // 默认 Qt::AutoText 会把像 HTML 的文本当富文本渲染；剪贴板内容一律按原文显示
+    content_label_->setTextFormat(Qt::PlainText);
 
     QVBoxLayout *lay = new QVBoxLayout(content_widget_);
     lay->setContentsMargins(8, 8, 8, 8);
@@ -43,7 +45,28 @@ void ClipboardPreview::ShowText(const QString &text, const QRect &panelGeo, cons
     is_image_ = false;
     content_label_->setPixmap(QPixmap());
     content_label_->setWordWrap(true);
-    content_label_->setText(text.isEmpty() ? QString::fromUtf8("(空)") : text);
+
+    // 超长文本的自动换行排版很慢，鼠标划过条目时界面会卡顿；预览只需要开头部分
+    constexpr qsizetype kMaxPreviewChars = 5000;
+    constexpr qsizetype kMaxPreviewLines = 200;
+    QString shown = text;
+    qsizetype cut = qMin(shown.size(), kMaxPreviewChars);
+    qsizetype lineEnd = -1;
+    for (qsizetype n = 0; n < kMaxPreviewLines; ++n)
+    {
+        lineEnd = shown.indexOf(QLatin1Char('\n'), lineEnd + 1);
+        if (lineEnd < 0)
+            break;
+    }
+    if (lineEnd >= 0)
+        cut = qMin(cut, lineEnd);
+    if (cut < shown.size())
+    {
+        shown.truncate(cut);
+        shown += QString::fromUtf8("\n…（仅预览前一部分，共 %1 个字符）").arg(text.size());
+    }
+
+    content_label_->setText(shown.isEmpty() ? QString::fromUtf8("(空)") : shown);
     ApplyGeometry(panelGeo, itemGeo);
     show();
     raise();
