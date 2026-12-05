@@ -1,6 +1,6 @@
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
-# KBQuick Demo V0.16.1
+# KBQuick Demo V0.16.2
 
 A simple and fast local text editor with Markdown support. It combines QScintilla-based pure-text editing with embedded cmark-gfm parsing and real-time browser preview, offering low memory usage, background residency, and one-key invocation via a global hotkey.
 
@@ -30,10 +30,10 @@ KBQuick is a local, native Markdown editor for Windows, built around the princip
 - **Floating line-number overlay**: Double-click the line/column area on the right side of the status bar to toggle the overlay; it auto-hides while scrolling (performance optimization) and can be dismissed by clicking it
 - **Search**: Ctrl+Alt+/ opens the search bar with text search, case-sensitive, whole-word, and regex matching plus match highlighting; F3/Shift+F3 navigate matches; plain-text search uses the native Scintilla API (zero copy)
 - **Editor enhancements**: Bracket-match highlighting, visual line-wrap markers, whitespace visualization (indentation trailing spaces shown as small dots), current-line highlighting, multiple cursors/rectangular selection (Ctrl+click for multiple cursors, Alt+drag for rectangular selection), zoom (Ctrl+wheel / Ctrl+= / Ctrl+- / Ctrl+0), and a dark-gray background for selected text
-- **File management**: Double-click the file name in the status bar to enter the file-management view; the left pane lists working-directory files and the right pane lists recently opened files; double-click to open, Esc to exit
+- **File management**: Double-click the file name in the status bar to enter the file-management view; the left pane lists recently opened files and the right pane lists working-directory files, both arranged bottom-up and anchored to the bottom; double-click to open, Esc to exit
 - **File renaming**: Rename the current file from the editor's context menu; in file-management mode, Ctrl+double-click a list item or the status-bar file name to enter rename mode; Enter confirms, Esc cancels, duplicate names are detected, and case-only renames are supported; `\ / : * ? " < > |` and reserved Windows names such as CON or NUL are rejected
 - **Status indicator**: The status color block at the far left of the status bar reflects the document's save state in real time (green = saved, red = unsaved); double-click it to open the pending-items view for details
-- **Recent files**: Automatically records the 20 most recently opened documents, persisted to the configuration file
+- **Recent files**: Automatically records the 20 most recently opened documents, persisted to the configuration file, together with each document's last cursor position so it is restored on reopen (captured when switching documents, losing focus, hiding, or quitting, so editing itself pays no cost)
 - **Launch at startup**: Can register a Windows startup entry to silently reside in the background after boot
 - **Clipboard history**: Monitors the system clipboard in the background, automatically recording text, images, and file/folder list history; single-click the tray icon or the "Clipboard History" menu item to show the floating panel; single-click an entry to copy it back to the clipboard; supports pausing monitoring and clearing history
 - **Always on top**: The main editor window stays above all other windows by default, so it is immediately visible when summoned with Alt+Z; the "Always on Top" tray menu toggle can be switched at any time and its state is persisted
@@ -46,6 +46,7 @@ All settings are stored in `setting/config.json` (JSON format) in the same direc
 - Window position and size
 - Working-document path (implicitly determines the working directory = the document's parent directory)
 - Recently opened files list (up to 20 entries)
+- Last cursor position of each recent file (`recent_cursors`, value formatted as `line:column`; not stored when both are 0)
 - Always-on-top toggle (`always_on_top`, enabled by default)
 - Clipboard history entry limit (default 2000 entries)
 - Clipboard monitoring toggle (enabled by default)
@@ -63,6 +64,10 @@ All settings are stored in `setting/config.json` (JSON format) in the same direc
         "D:/Notes/快速笔记.kbqnote",
         "D:/Notes/会议记录.kbqnote"
     ],
+    "recent_cursors": {
+        "d:/notes/快速笔记.kbqnote": "128:4",
+        "d:/notes/会议记录.kbqnote": "36:0"
+    },
     "always_on_top": true,
     "clipboard_max_entries": 2000,
     "clipboard_monitor_enabled": true,
@@ -131,9 +136,12 @@ If another program (a sync client or another editor) modifies `content.md`: when
 ### 6. File Management
 
 - **Entering**: double-click the file name on the left side of the status bar; the edit area is replaced by a two-pane file list
-  - Left pane: all `.kbqnote` documents in the working directory
-  - Right pane: recently opened documents (newest first, up to 20)
-- **Open a file**: double-click an entry to open it and exit file management
+  - Left pane: recently opened documents (up to 20), oldest at the top and newest at the bottom
+  - Right pane: all `.kbqnote` documents in the working directory, still sorted by name ascending but displayed bottom-up (the first name sits at the bottom)
+- **Layout and positioning**: lists are anchored to the bottom of each pane, with empty space above when they do not fill the pane; when a list overflows, entering the view scrolls to the current document
+- **Scroll bars**: both panes use the same slim scroll bar as the clipboard history panel (6 px, no arrow buttons)
+- **Open a file**: double-click an entry to open it and exit file management; the document reopens at the cursor position where you left it
+- **Cursor position**: captured when switching documents, losing window focus, hiding the window, or quitting, and saved together with the recent files list
 - **Select a file**: single-click an entry; the status bar shows the selected file name
 - **Rename**: Ctrl+double-click an entry or the status-bar file name → inline editing → Enter to confirm / Esc to cancel (duplicate names show a prompt)
 - **Exit**: close button / Esc
@@ -364,6 +372,18 @@ KBQuick creates `clipboard_data/` next to the executable to store clipboard hist
 ---
 
 # Changelog
+
+## v0.16.2
+
+**File management**
+- The two panes are swapped: the left pane now lists recently opened files and the right pane lists working-directory files. Both lists are arranged bottom-up, so an entry that used to appear above now appears below; the underlying sort order is unchanged.
+- Lists are anchored to the bottom: when the entries fit on one screen, the empty space stays above them; when they overflow, entering the view scrolls to keep the current document visible.
+- Scroll bars now match the clipboard-history style: 6 px wide, no arrow buttons, translucent rounded thumb that darkens on hover.
+
+**Cursor position**
+- Reopening a document returns to where you left the cursor; the position is captured when switching documents, losing window focus, hiding the window, or quitting, so editing itself adds no overhead.
+- Positions are stored with the recent-files list in `setting/config.json` under `recent_cursors` (value formatted as `line:column`); they are dropped when the file falls out of the 20-entry list or when both line and column are 0.
+- Renaming a document moves its position to the new path; if the text was changed externally and the saved position is out of range, it is clamped to the current content.
 
 ## v0.16.1
 

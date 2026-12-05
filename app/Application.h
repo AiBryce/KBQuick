@@ -88,6 +88,13 @@ private:
     // 打开文档；内容读取失败时不切换文档。showErrors=false 时不弹窗（开机自启静默模式）。
     bool OpenDocument(const std::filesystem::path &note_path, bool showErrors = true);
 
+    // 把编辑器当前光标位置写进最近文件记录。切换文档、窗口隐藏、失去焦点、退出时调用；
+    // 重复调用无副作用，值没变时不会标记配置为待写盘
+    void RecordCursorPosition();
+
+    // 打开文档后把上次记下的光标位置还原，行列超出当前文本时按边界钳位
+    void RestoreCursorPosition(const QString &docPath);
+
     // 切换文档/工作目录前保存当前文档；失败时提示并返回 false，调用方应取消切换
     bool SaveBeforeSwitch();
 

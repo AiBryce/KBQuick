@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QSaveFile>
 #include <QFile>
+#include <QSet>
 #include <algorithm>
 
 ConfigManager::ConfigManager(QObject *parent)
@@ -75,6 +76,31 @@ void ConfigManager::Load()
         }
     }
 
+    if (obj.contains("recent_cursors"))
+    {
+        // 值写成 "行:列" 便于手改；格式不对的条目直接丢掉，不影响最近文件本身
+        recent_cursors_.clear();
+        const QJsonObject cursors = obj["recent_cursors"].toObject();
+        for (auto it = cursors.constBegin(); it != cursors.constEnd(); ++it)
+        {
+            const QStringList parts = it.value().toString().split(QLatin1Char(':'));
+            if (parts.size() != 2)
+                continue;
+
+            bool lineOk = false;
+            bool colOk = false;
+            const int line = parts.at(0).toInt(&lineOk);
+            const int col = parts.at(1).toInt(&colOk);
+            if (!lineOk || !colOk || line < 0 || col < 0)
+                continue;
+
+            const QString key = CursorKey(it.key());
+            if (key.isEmpty())
+                continue;
+            recent_cursors_.insert(key, QPoint(line, col));
+        }
+    }
+
     if (obj.contains("clipboard_max_entries"))
         clipboard_max_entries_ = qMax(1, obj["clipboard_max_entries"].toInt());
     if (obj.contains("clipboard_monitor_enabled"))
@@ -123,6 +149,32 @@ void ConfigManager::doSave()
         for (const QString &f : recent_files_)
             arr.append(f);
         obj["recent_files"] = arr;
+    }
+
+    // 只写仍在最近列表里的光标记录：路径被挤出列表后条目已无人读取，
+    // 留着会让配置文件随使用不断变长
+    if (!recent_cursors_.isEmpty())
+    {
+        QSet<QString> activeKeys;
+        for (const QString &f : recent_files_)
+            activeKeys.insert(CursorKey(f));
+
+        QStringList staleKeys;
+        QJsonObject cursors;
+        for (auto it = recent_cursors_.constBegin(); it != recent_cursors_.constEnd(); ++it)
+        {
+            if (!activeKeys.contains(it.key()))
+            {
+                staleKeys.append(it.key());
+                continue;
+            }
+            cursors[it.key()] = QStringLiteral("%1:%2").arg(it.value().x()).arg(it.value().y());
+        }
+        for (const QString &key : staleKeys)
+            recent_cursors_.remove(key);
+
+        if (!cursors.isEmpty())
+            obj["recent_cursors"] = cursors;
     }
     obj["clipboard_max_entries"] = clipboard_max_entries_;
     obj["clipboard_monitor_enabled"] = clipboard_monitor_enabled_;
@@ -194,7 +246,74 @@ void ConfigManager::AddRecentFile(const QString &filePath)
     recent_files_.prepend(normalized);
 
     while (recent_files_.size() > 20)
+    {
+        // 被挤出列表的路径不会再被打开，它的光标记录同步清掉，避免无限增长。
+        // 这里不能反过来放进 RemoveRecentFile：AddRecentFile 自己就会调用它，
+        // 那样每次打开文档都会把刚恢复的位置抹掉
+        recent_cursors_.remove(CursorKey(recent_files_.last()));
         recent_files_.removeLast();
+    }
+}
+
+std::optional<QPoint> ConfigManager::GetRecentCursorPosition(const QString &filePath) const
+{
+    const auto it = recent_cursors_.constFind(CursorKey(filePath));
+    if (it == recent_cursors_.constEnd())
+        return std::nullopt;
+    return it.value();
+}
+
+void ConfigManager::SetRecentCursorPosition(const QString &filePath, int line, int col)
+{
+    const QString key = CursorKey(filePath);
+    if (key.isEmpty())
+        return;
+
+    // 行列 0 与编辑器默认位置相同，不写条目：否则每打开一篇文档都会留下一条
+    // 「回到开头」的冗余记录，凭空增加配置体积
+    if (line <= 0 && col <= 0)
+    {
+        if (recent_cursors_.remove(key))
+            MarkDirty();
+        return;
+    }
+
+    const QPoint pos(qMax(0, line), qMax(0, col));
+    const auto it = recent_cursors_.constFind(key);
+    if (it != recent_cursors_.constEnd() && it.value() == pos)
+        return;
+
+    recent_cursors_.insert(key, pos);
+    MarkDirty();
+}
+
+void ConfigManager::MoveRecentCursor(const QString &oldPath, const QString &newPath)
+{
+    const QString oldKey = CursorKey(oldPath);
+    const QString newKey = CursorKey(newPath);
+    // 只改大小写时两个键相同，不能当成「删掉自己」
+    if (oldKey.isEmpty() || newKey.isEmpty() || oldKey == newKey)
+        return;
+
+    const auto it = recent_cursors_.constFind(oldKey);
+    if (it == recent_cursors_.constEnd())
+        return;
+
+    recent_cursors_.insert(newKey, it.value());
+    recent_cursors_.remove(oldKey);
+    MarkDirty();
+}
+
+QString ConfigManager::CursorKey(const QString &filePath)
+{
+    const QString normalized = NormalizePath(filePath);
+    if (normalized.isEmpty())
+        return QString();
+#ifdef Q_OS_WIN
+    return normalized.toLower();
+#else
+    return normalized;
+#endif
 }
 
 void ConfigManager::RemoveRecentFile(const QString &filePath)

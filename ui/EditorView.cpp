@@ -120,7 +120,7 @@ void EditorView::InitHomeWidget()
     contentLayout->setSpacing(12);
 
     home_title_ = new QLabel(contentWidget);
-    home_title_->setText("KBQuick Demo V0.16.1 from Bryce Ai");
+    home_title_->setText("KBQuick Demo V0.16.2 from Bryce Ai");
     home_title_->setStyleSheet("font-size: 20px; font-weight: bold; color: #333;");
     home_title_->setAlignment(Qt::AlignCenter);
 

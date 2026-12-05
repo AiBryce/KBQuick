@@ -39,6 +39,7 @@
 #include <QLocale>
 #include <QImage>
 #include <system_error>
+#include <optional>
 
 namespace
 {
@@ -287,6 +288,10 @@ void AppCore::Shutdown()
     catch (...)
     {
     }
+
+    // 退出前再记一次光标位置，必须在 SaveNow() 之前，否则这次修改赶不上写盘。
+    // 从托盘退出时窗口通常已隐藏并采过，重复调用不会产生写盘
+    RecordCursorPosition();
 
     if (config_manager_)
     {
@@ -652,6 +657,11 @@ bool AppCore::OpenDocument(const std::filesystem::path &note_path, bool showErro
     if (!DocumentInitializer::IsValidNoteBundle(note_path))
         return false;
 
+    // 马上要替换当前文档，先把它停留的位置记下来；首次启动时还没有当前文档，这里直接跳过
+    RecordCursorPosition();
+
+    const QString docPath = QString::fromStdWString(note_path.wstring());
+
     // 先读取内容，成功后才替换当前文档。读取失败绝不能当作空文档打开：
     // 否则用户一输入，自动保存就会用空内容覆盖原来的 content.md。
     std::filesystem::path content_path = note_path / "content.md";
@@ -701,12 +711,15 @@ bool AppCore::OpenDocument(const std::filesystem::path &note_path, bool showErro
         RefreshIndicator();
     }
 
+    // 写入内容后光标停在开头，这里回到上次离开时的位置。放在 UpdateStatusInfo 之后：
+    // 还原会发出 cursorPositionChanged，让底栏行列号跟着刷新，先设状态会被覆盖成 0:0
+    RestoreCursorPosition(docPath);
+
     if (preview_manager_)
     {
         preview_manager_->setDocumentPath(GetCurrentDocumentPath());
     }
 
-    QString docPath = QString::fromStdWString(note_path.wstring());
     config_manager_->AddRecentFile(docPath);
     config_manager_->MarkDirty();
 
@@ -725,6 +738,45 @@ bool AppCore::OpenDocument(const std::filesystem::path &note_path, bool showErro
         }
     }
     return true;
+}
+
+void AppCore::RecordCursorPosition()
+{
+    if (!config_manager_ || !editor_view_)
+        return;
+
+    const QString docPath = GetCurrentDocumentPath();
+    if (docPath.isEmpty())
+        return;
+
+    auto *sci = editor_view_->GetSourceEditor()->scintilla();
+    int line = 0;
+    int col = 0;
+    sci->getCursorPosition(&line, &col);
+    config_manager_->SetRecentCursorPosition(docPath, line, col);
+}
+
+void AppCore::RestoreCursorPosition(const QString &docPath)
+{
+    if (!config_manager_ || !editor_view_)
+        return;
+
+    const std::optional<QPoint> saved = config_manager_->GetRecentCursorPosition(docPath);
+    if (!saved)
+        return;
+
+    auto *sci = editor_view_->GetSourceEditor()->scintilla();
+
+    // 内容可能被其他程序改过，行数和行宽都可能变小：按当前文本钳位，
+    // 位置偏一点可以接受，但不能把光标放到越界的行列上
+    const int line = qBound(0, saved->x(), qMax(0, sci->lines() - 1));
+    QString lineText = sci->text(line);
+    while (lineText.endsWith(QLatin1Char('\n')) || lineText.endsWith(QLatin1Char('\r')))
+        lineText.chop(1);
+
+    sci->setCursorPosition(line, qBound(0, saved->y(), static_cast<int>(lineText.size())));
+    // 只保证该行可见，不改变用户的滚动位置
+    sci->ensureLineVisible(line);
 }
 
 bool AppCore::SaveCurrentDocument()
@@ -1083,6 +1135,11 @@ void AppCore::RenameCurrentDocument(const QString &filePath, const QString &newN
         return;
     }
 
+    // 光标位置是按旧路径记的：先补采当前值（此时 current_doc_ 的路径还是旧的），
+    // 再把条目迁到新路径；后面的 RemoveRecentFile/AddRecentFile 只动最近列表
+    RecordCursorPosition();
+    config_manager_->MoveRecentCursor(oldPathQ, newPathQ);
+
     config_manager_->RemoveRecentFile(oldPathQ);
     config_manager_->AddRecentFile(newPathQ);
 
@@ -1308,6 +1365,17 @@ void AppCore::CreateMainWindow()
     // 切回窗口时检查 content.md 是否被其他程序修改过（没有本地修改时自动重载）
     QObject::connect(main_window_, &MainWindow::Activated,
                      this, &AppCore::CheckExternalChange);
+
+    // 窗口失去焦点（Alt+Tab、打开对话框、跳去浏览器预览）时记下光标位置。
+    // 采集是幂等的，重复触发不会写盘，所以不必做去重或节流
+    QObject::connect(main_window_, &MainWindow::FocusLost,
+                     this, &AppCore::RecordCursorPosition);
+
+    // Alt+Z 直接隐藏窗口时不一定走得到失焦事件，这里再兜一次。
+    // 隐藏前已经保存过文档，而且隐藏期间不能再改内容，此刻读到的就是最终位置
+    QObject::connect(main_window_, &MainWindow::WindowHidden,
+                     this, &AppCore::RecordCursorPosition);
+
     QObject::connect(editor_view_, &EditorView::SaveRequested,
                      this, [this]()
                      {

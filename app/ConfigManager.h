@@ -1,11 +1,13 @@
 #pragma once
 #include <QObject>
+#include <QHash>
 #include <QPoint>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <filesystem>
+#include <optional>
 
 
 // some configuration settings of the qt application all are saved to this class
@@ -41,6 +43,15 @@ public:
     void AddRecentFile(const QString &filePath);
 
     void RemoveRecentFile(const QString &filePath);
+
+    // 最近文件的光标位置，行列均从 0 开始。与 recent_files 平级存放：
+    // 旧的 recent_files 结构保持原样，旧版本读到新键会直接忽略
+    std::optional<QPoint> GetRecentCursorPosition(const QString &filePath) const;
+
+    void SetRecentCursorPosition(const QString &filePath, int line, int col);
+
+    // 文档重命名后把光标记录迁到新路径，旧键不存在时什么也不做
+    void MoveRecentCursor(const QString &oldPath, const QString &newPath);
 
     std::filesystem::path GetWorkDirectory() const;
 
@@ -108,6 +119,10 @@ signals:
 private:
     void ensureSettingDir();
 
+    // 光标表的键：规范化 + Windows 下统一小写，让同一文件的不同写法落到同一项，
+    // 只改大小写的重命名也不会产生第二个键
+    static QString CursorKey(const QString &filePath);
+
     QString configFilePath() const;
 
     void doSave();
@@ -116,6 +131,7 @@ private:
     QSize window_size_;
     QString work_document_;
     QStringList recent_files_;
+    QHash<QString, QPoint> recent_cursors_;
     int clipboard_max_entries_ = 2000;
     bool clipboard_monitor_enabled_ = true;
     int clipboard_history_days_ = 180;

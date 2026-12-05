@@ -11,7 +11,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName("KBQuick");
-    app.setApplicationVersion("0.16.1");
+    app.setApplicationVersion("0.16.2");
 
     app.setWindowIcon(QIcon(":/ICON_500x500.png"));
 
